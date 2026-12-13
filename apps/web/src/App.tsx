@@ -81,9 +81,11 @@ export interface AppProps {
 }
 
 export function App({ wsFactory }: AppProps = {}) {
-  const initialPathname =
-    typeof window !== "undefined" ? window.location.pathname : "/";
-  const isInitialWorkspacePath = isWorkspaceRoute(initialPathname);
+  const [isInitialWorkspacePath] = useState<boolean>(() => {
+    const initialPathname =
+      typeof window !== "undefined" ? window.location.pathname : "/";
+    return isWorkspaceRoute(initialPathname);
+  });
 
   const workspaceDocRef = useRef<WorkspaceDoc | null>(null);
   if (!workspaceDocRef.current) {
@@ -141,6 +143,15 @@ export function App({ wsFactory }: AppProps = {}) {
 
   const idbStoreRef = useRef<EncryptedIdbStore | null>(null);
   const providerRef = useRef<E2EESyncProvider | null>(null);
+  const displayNameRef = useRef<string>(displayName);
+  displayNameRef.current = displayName;
+  const mountedRef = useRef<boolean>(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Apply theme class to <html> and persist
   useEffect(() => {
@@ -231,7 +242,7 @@ export function App({ wsFactory }: AppProps = {}) {
       };
 
       sync.awareness.setLocalStateField("user", {
-        name: displayName,
+        name: displayNameRef.current,
         color: userColor,
         colorLight: `${userColor}33`,
       });
@@ -245,7 +256,7 @@ export function App({ wsFactory }: AppProps = {}) {
 
       return sync;
     },
-    [workspaceDoc, wsFactory, displayName, userColor],
+    [workspaceDoc, wsFactory, userColor],
   );
 
   // Hydrate live workspace if loaded at /w/<id>#k=...
@@ -357,7 +368,7 @@ export function App({ wsFactory }: AppProps = {}) {
       setSecrets(nextSecrets);
       setMode("live");
       setConnectionStatus("connecting");
-      attachProvider(nextSecrets, () => true);
+      attachProvider(nextSecrets, () => mountedRef.current);
       setShareOpen(true);
     } catch (err) {
       setPromoteError(

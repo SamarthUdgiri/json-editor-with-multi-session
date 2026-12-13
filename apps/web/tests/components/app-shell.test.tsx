@@ -136,7 +136,8 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     vi.stubGlobal("fetch", fetchMock);
     const replaceStateSpy = vi.spyOn(window.history, "replaceState");
 
-    render(<App wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket} />);
+    const wsFactory = vi.fn(() => new MockWebSocket("editor") as unknown as WebSocket);
+    render(<App wsFactory={wsFactory} />);
 
     const promoteBtn = screen.getByRole("button", {
       name: /create & share live workspace/i,
@@ -174,6 +175,9 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
 
     // Share modal opens with the new capability links
     expect(screen.getByRole("dialog", { name: /share end-to-end encrypted workspace/i })).toBeInTheDocument();
+
+    // Regression: history.replaceState must NOT cause hydration effect to recreate wsFactory
+    expect(wsFactory).toHaveBeenCalledTimes(1);
   });
 
   it("ShareModal displays both Editor and View-Only links (View-Only omits &e=) and explains #fragment E2EE", async () => {
@@ -249,6 +253,32 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     await waitFor(() => {
       expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Read-Only");
     });
+  });
+
+  it("updates collaborator display name on /w/<id> via awareness without recreating WebSocket", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`,
+    );
+
+    const wsFactory = vi.fn(() => new MockWebSocket("editor") as unknown as WebSocket);
+    render(<App wsFactory={wsFactory} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
+    });
+    expect(wsFactory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /edit display name/i }));
+    const nameInput = screen.getByLabelText("Your display name");
+    fireEvent.change(nameInput, { target: { value: "Grace Hopper" } });
+    fireEvent.keyDown(nameInput, { key: "Enter" });
+
+    expect(screen.getByRole("button", { name: /edit display name/i })).toHaveTextContent("Grace Hopper");
+    expect(window.localStorage.getItem("collab-ws:displayName")).toBe("Grace Hopper");
+    expect(wsFactory).toHaveBeenCalledTimes(1);
   });
 
   it("FileSidebar enforces max 25 documents and supports opening a doc in Split Pane 2", () => {
