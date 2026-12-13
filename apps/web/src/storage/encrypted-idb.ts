@@ -55,9 +55,14 @@ function txDone(tx: IDBTransaction): Promise<void> {
  * and outbox updates. Plaintext document bytes are never written to IndexedDB.
  */
 export class EncryptedIdbStore {
+  private readonly dbName: string;
   private db: IDBDatabase | null = null;
   private openPromise: Promise<IDBDatabase> | null = null;
   private writeChains = new Map<string, Promise<void>>();
+
+  constructor(dbName: string = DB_NAME) {
+    this.dbName = dbName;
+  }
 
   /** Opens the encrypted IndexedDB database (idempotent). */
   async open(): Promise<void> {
@@ -82,7 +87,7 @@ export class EncryptedIdbStore {
         reject(new Error("IndexedDB is not available in this environment"));
         return;
       }
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      const req = indexedDB.open(this.dbName, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
