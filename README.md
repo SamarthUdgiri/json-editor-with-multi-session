@@ -26,11 +26,93 @@ Zero-knowledge, end-to-end encrypted real-time collaborative workbench for `.jso
 - [Design Specification](./docs/superpowers/specs/2026-12-13-collab-json-md-workspace-design.md)
 - [Implementation Plan](./docs/superpowers/plans/2026-12-13-collab-json-md-workspace.md)
 
-## Planned Workspace Commands
+## Prerequisites
 
-- `npm install` — Install dependencies for all workspaces (`@collab-ws/shared`, `@collab-ws/web`, `@collab-ws/worker`)
-- `npm run dev` — Run `wrangler dev` (`:8787`) and Vite HMR (`:5173`, proxying `/api` + WebSockets) together
-- `npm test` — Run all workspace test suites (`shared`, `web`, and `worker` in `workerd`)
-- `npm run typecheck` — Run `tsc --noEmit` across all workspaces
-- `npm run build` — Build the production SPA bundle into `apps/web/dist`
-- `npm run deploy` — Build `apps/web` and deploy `apps/worker` (with Static Assets) to Cloudflare
+- **Node.js** `>= 22.0.0` (with `npm`)
+- A **Cloudflare account** (Cloudflare Workers Free plan supports SQLite-backed Durable Objects and Workers Static Assets) when deploying
+
+## Local Development
+
+Install dependencies across all workspaces:
+
+```bash
+npm install
+```
+
+Start the local Worker (`wrangler dev` on `http://127.0.0.1:8787`) and Vite HMR frontend (`http://localhost:5173`, proxying `/api` HTTP and WebSocket traffic to the Worker) together:
+
+```bash
+npm run dev
+```
+
+- Opening `http://localhost:5173/` starts a **local scratchpad** in-browser with zero backend requests.
+- Clicking **Create & Share Live Workspace** provisions a workspace via `POST /api/workspaces` and promotes the URL to `/w/<workspaceId>#k=<aesKey>&e=<editToken>`.
+- The `#k` encryption key and `#e` edit capability stay strictly in the browser URL fragment and are never transmitted to the server.
+
+## Testing, Typechecking & Production Build
+
+Run all workspace test suites (`@collab-ws/shared`, `@collab-ws/web` in `jsdom`, and `@collab-ws/worker` including full E2EE multi-client tests inside `workerd`):
+
+```bash
+npm test
+```
+
+Run strict TypeScript checks (`tsc --noEmit`) across all workspaces:
+
+```bash
+npm run typecheck
+```
+
+Build the optimized SPA bundle (splitting `mermaid`, `shiki`, `katex`, and `codemirror` chunks) into `apps/web/dist`:
+
+```bash
+npm run build
+```
+
+Verify the Worker + Static Assets bundle without uploading:
+
+```bash
+npm exec -w @collab-ws/worker -- wrangler deploy --dry-run
+```
+
+## Deploying to Cloudflare (`*.workers.dev`)
+
+Authenticate Wrangler with your Cloudflare account once:
+
+```bash
+npx wrangler login
+```
+
+Build the frontend and deploy the single Worker + Static Assets + `WorkspaceDO` SQLite Durable Object to your `*.workers.dev` subdomain:
+
+```bash
+npm run deploy
+```
+
+`apps/worker/wrangler.jsonc` configures:
+- `compatibility_date`: `"2026-12-13"`
+- `observability`: `enabled: true` with `traces.enabled: true`
+- `migrations`: `v1` with `new_sqlite_classes: ["WorkspaceDO"]`
+- `assets`: `{ directory: "../web/dist", not_found_handling: "single-page-application", binding: "ASSETS" }` so `/w/<workspaceId>` deep links serve `index.html` cleanly
+
+## Enabling a Custom Subdomain
+
+To serve the app from a custom subdomain on a Cloudflare-managed DNS zone (instead of `*.workers.dev`), edit `apps/worker/wrangler.jsonc` and uncomment the `routes` block at the bottom:
+
+```jsonc
+  "routes": [{ "pattern": "pad.yourdomain.com", "custom_domain": true }]
+```
+
+Replace `pad.yourdomain.com` with your desired subdomain, then run `npm run deploy`. Cloudflare automatically creates the DNS record and TLS certificate for the custom domain.
+
+## Optional Cloudflare Turnstile Protection
+
+To protect `POST /api/workspaces` against automated workspace-creation spam:
+
+1. Create a Turnstile widget in the Cloudflare dashboard and obtain your **Site Key** and **Secret Key**.
+2. Set `TURNSTILE_SECRET_KEY` as a Worker secret:
+   ```bash
+   npx wrangler secret put TURNSTILE_SECRET_KEY --cwd apps/worker
+   ```
+   When `TURNSTILE_SECRET_KEY` is configured, `apps/worker/src/index.ts` requires a valid `turnstileToken` in the `POST /api/workspaces` request body and verifies it against Cloudflare's `siteverify` endpoint.
+3. For client-side Turnstile widget integration, supply `VITE_TURNSTILE_SITE_KEY` at build time when building `@collab-ws/web` (note: client-side widget rendering in `App.tsx` is optional and currently left unconfigured when no site key is set).
