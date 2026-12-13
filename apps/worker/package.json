@@ -13,7 +13,7 @@
     "@collab-ws/shared": "*"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^0.7.0",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^4.20250204.0",
     "typescript": "^5.7.2",
     "vitest": "^4.1.0",
