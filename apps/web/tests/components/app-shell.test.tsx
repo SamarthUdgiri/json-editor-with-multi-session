@@ -1,0 +1,361 @@
+import "fake-indexeddb/auto";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { LIMITS } from "@collab-ws/shared";
+import { generateWorkspaceSecrets } from "../../src/crypto/e2ee";
+import { WorkspaceDoc } from "../../src/collab/workspace-doc";
+import type { E2EESyncProvider, SnapshotSummary } from "../../src/collab/sync-provider";
+import { App } from "../../src/App";
+import { ShareModal } from "../../src/components/ShareModal";
+import { StorageMeter } from "../../src/components/StorageMeter";
+import { SnapshotsModal } from "../../src/components/SnapshotsModal";
+import { FileSidebar } from "../../src/components/FileSidebar";
+
+class MockWebSocket {
+  static OPEN = 1;
+  readyState = 0;
+  binaryType: BinaryType = "arraybuffer";
+  onopen: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onclose: ((ev: CloseEvent) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  sent: Array<string | Uint8Array> = [];
+  private role: "editor" | "viewer" = "editor";
+
+  constructor(role: "editor" | "viewer" = "editor") {
+    this.role = role;
+    queueMicrotask(() => {
+      this.readyState = MockWebSocket.OPEN;
+      this.onopen?.(new Event("open"));
+    });
+  }
+
+  send(data: string | Uint8Array): void {
+    this.sent.push(data);
+    if (typeof data === "string" && data !== "ping") {
+      const parsed = JSON.parse(data) as { type: string };
+      if (parsed.type === "auth") {
+        queueMicrotask(() => {
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                type: "auth_ok",
+                role: this.role,
+                lastSeq: 0,
+                checkpointSeq: 0,
+                checkpointBytes: 0,
+                deltaBytes: 0,
+                snapshotBytes: 0,
+                peerCount: 1,
+              }),
+            }),
+          );
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                type: "sync_complete",
+                lastSeq: 0,
+              }),
+            }),
+          );
+        });
+      }
+    }
+  }
+
+  close(): void {
+    this.readyState = 3;
+  }
+}
+
+describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+    window.localStorage.clear();
+
+    vi.stubGlobal("navigator", {
+      ...window.navigator,
+      clipboard: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    if (typeof Range !== "undefined" && !Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () =>
+        ({
+          length: 0,
+          item: () => null,
+          [Symbol.iterator]: function* () {},
+        }) as unknown as DOMRectList;
+    }
+
+    if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+      Element.prototype.scrollIntoView = vi.fn();
+    }
+
+    if (typeof CSS === "undefined") {
+      vi.stubGlobal("CSS", {
+        escape: (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, "\\$&"),
+      });
+    } else if (typeof CSS.escape !== "function") {
+      CSS.escape = (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+    }
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("mounts at / as local scratchpad with sample .json & .md docs and zero /api/workspaces fetches", () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    render(<App />);
+
+    expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Local Scratchpad");
+    const sidebar = screen.getByRole("complementary", { name: /documents sidebar/i });
+    expect(within(sidebar).getByText("workspace.json")).toBeInTheDocument();
+    expect(within(sidebar).getByText("notes.md")).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("workspace.json");
+    expect(
+      screen.getByRole("button", { name: /create & share live workspace/i }),
+    ).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("promotes local scratchpad to live workspace via POST /api/workspaces without leaking #k or #e and updates URL", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const replaceStateSpy = vi.spyOn(window.history, "replaceState");
+
+    render(<App wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket} />);
+
+    const promoteBtn = screen.getByRole("button", {
+      name: /create & share live workspace/i,
+    });
+    fireEvent.click(promoteBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/workspaces");
+    expect(init.method).toBe("POST");
+    const rawBody = String(init.body);
+    const parsedBody = JSON.parse(rawBody) as Record<string, string>;
+    expect(parsedBody.workspaceId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(parsedBody.readTokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(parsedBody.editTokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(parsedBody).not.toHaveProperty("aesKey");
+    expect(parsedBody).not.toHaveProperty("aesKeyBase64Url");
+    expect(parsedBody).not.toHaveProperty("readToken");
+    expect(parsedBody).not.toHaveProperty("editToken");
+    expect(rawBody).not.toContain("#k");
+    expect(rawBody).not.toContain("#e");
+
+    await waitFor(() => {
+      expect(replaceStateSpy).toHaveBeenCalled();
+      expect(window.location.pathname).toBe(`/w/${parsedBody.workspaceId}`);
+      expect(window.location.hash).toMatch(/^#k=[A-Za-z0-9_-]+&e=[A-Za-z0-9_-]+$/);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
+    });
+
+    // Share modal opens with the new capability links
+    expect(screen.getByRole("dialog", { name: /share end-to-end encrypted workspace/i })).toBeInTheDocument();
+  });
+
+  it("ShareModal displays both Editor and View-Only links (View-Only omits &e=) and explains #fragment E2EE", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    render(<ShareModal open={true} secrets={secrets} onClose={vi.fn()} />);
+
+    const editorInput = screen.getByLabelText("Editor share link") as HTMLInputElement;
+    const viewerInput = screen.getByLabelText("View-only share link") as HTMLInputElement;
+
+    expect(editorInput.value).toContain(`/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`);
+    expect(viewerInput.value).toBe(`${window.location.origin}/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`);
+    expect(viewerInput.value).not.toContain("&e=");
+    expect(screen.getByText(/never send url fragments/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /copy view-only link/i }));
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(viewerInput.value);
+  });
+
+  it("opens CommandPalette with Cmd/Ctrl+K, switches active Document, and toggles Theme", async () => {
+    render(<App />);
+
+    expect(document.documentElement).toHaveClass("dark");
+    expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("workspace.json");
+
+    // Open CommandPalette with Ctrl+K and switch to notes.md
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.getByRole("dialog", { name: /command palette/i })).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Command search");
+    fireEvent.change(searchInput, { target: { value: "notes.md" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    expect(screen.queryByRole("dialog", { name: /command palette/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("notes.md");
+
+    // Open CommandPalette with Meta+K and toggle Theme to light
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const searchInput2 = screen.getByLabelText("Command search");
+    fireEvent.change(searchInput2, { target: { value: "Light Theme" } });
+    fireEvent.keyDown(searchInput2, { key: "Enter" });
+
+    expect(document.documentElement).toHaveClass("light");
+    expect(document.documentElement).not.toHaveClass("dark");
+  });
+
+  it("StorageMeter displays normal state below 87.5% and warning state at >= 87.5% (3.5 MB / 4 MB)", () => {
+    const { rerender } = render(<StorageMeter usedBytes={1024 * 1024} />);
+    const meter = screen.getByTestId("storage-meter");
+    expect(meter).toHaveAttribute("data-storage-status", "normal");
+    expect(meter).toHaveTextContent("1 MB / 4 MB");
+
+    const warnBytes = 3.5 * 1024 * 1024;
+    rerender(<StorageMeter usedBytes={warnBytes} />);
+    expect(screen.getByTestId("storage-meter")).toHaveAttribute("data-storage-status", "warning");
+    expect(screen.getByTestId("storage-meter")).toHaveTextContent("3.5 MB / 4 MB");
+    expect(screen.getByTestId("storage-meter")).toHaveTextContent(/near cap/i);
+
+    rerender(<StorageMeter usedBytes={LIMITS.CHECKPOINT_SOFT_BYTES} />);
+    expect(screen.getByTestId("storage-meter")).toHaveAttribute("data-storage-status", "critical");
+    expect(screen.getByTestId("storage-meter")).toHaveTextContent(/over cap/i);
+  });
+
+  it("hydrates /w/<id>#k=... view-only link in Read-Only mode without edit token", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`,
+    );
+
+    render(<App wsFactory={() => new MockWebSocket("viewer") as unknown as WebSocket} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Read-Only");
+    });
+  });
+
+  it("FileSidebar enforces max 25 documents and supports opening a doc in Split Pane 2", () => {
+    const docs = Array.from({ length: LIMITS.MAX_DOCUMENTS }, (_, idx) => ({
+      id: `doc-${idx}`,
+      name: `file-${idx}.json`,
+      kind: "json" as const,
+      order: idx,
+      createdAt: idx,
+    }));
+    const onOpenInPane2 = vi.fn();
+
+    render(
+      <FileSidebar
+        documents={docs}
+        pane1DocId="doc-0"
+        pane2DocId={null}
+        splitPaneOpen={false}
+        readOnly={false}
+        onSelectPane1={vi.fn()}
+        onOpenInPane2={onOpenInPane2}
+        onCreateDoc={vi.fn()}
+        onRenameDoc={vi.fn()}
+        onDeleteDoc={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("document-count")).toHaveTextContent("25/25");
+    expect(screen.getByRole("button", { name: /\+ json/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /\+ md/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /open file-1\.json in split pane 2/i }));
+    expect(onOpenInPane2).toHaveBeenCalledWith("doc-1");
+  });
+
+  it("SnapshotsModal lists, creates, inspects, restores, and deletes snapshots", async () => {
+    const wsDoc = new WorkspaceDoc();
+    const docId = wsDoc.createDocument("data.json", "json", '{"v": 2}');
+    const snapPayload = {
+      id: "snap-1",
+      label: "Baseline",
+      authorName: "Alice",
+      createdAt: 1700000000000,
+      documents: [
+        { id: docId, name: "data.json", kind: "json" as const, order: 0, content: '{"v": 1}' },
+      ],
+    };
+    const summaries: SnapshotSummary[] = [
+      {
+        id: "snap-1",
+        label: "Baseline",
+        authorName: "Alice",
+        createdAt: 1700000000000,
+        sizeBytes: 256,
+      },
+    ];
+
+    const mockProvider = {
+      listSnapshots: vi.fn().mockResolvedValue(summaries),
+      createSnapshot: vi.fn().mockResolvedValue(undefined),
+      loadSnapshot: vi.fn().mockResolvedValue(snapPayload),
+      deleteSnapshot: vi.fn().mockResolvedValue(undefined),
+      on: vi.fn(),
+      off: vi.fn(),
+    } as unknown as E2EESyncProvider;
+
+    render(
+      <SnapshotsModal
+        open={true}
+        onClose={vi.fn()}
+        workspaceDoc={wsDoc}
+        provider={mockProvider}
+        readOnly={false}
+        displayName="Alice"
+        snapshotBytes={256}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Baseline")).toBeInTheDocument();
+    });
+
+    // Inspect
+    fireEvent.click(screen.getByRole("button", { name: /^inspect$/i }));
+    await waitFor(() => {
+      expect(screen.getByText('{"v": 1}')).toBeInTheDocument();
+    });
+
+    // Restore updates Y.Text
+    fireEvent.click(screen.getByRole("button", { name: /^restore$/i }));
+    await waitFor(() => {
+      expect(wsDoc.getDocumentText(docId)?.toString()).toBe('{"v": 1}');
+    });
+
+    // Create
+    fireEvent.change(screen.getByLabelText("Snapshot label"), {
+      target: { value: "V2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create snapshot/i }));
+    await waitFor(() => {
+      expect(mockProvider.createSnapshot).toHaveBeenCalledWith("V2", "Alice");
+    });
+
+    // Delete
+    fireEvent.click(screen.getByRole("button", { name: /delete snapshot baseline/i }));
+    await waitFor(() => {
+      expect(mockProvider.deleteSnapshot).toHaveBeenCalledWith("snap-1");
+    });
+  });
+});

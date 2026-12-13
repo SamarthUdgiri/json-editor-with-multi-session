@@ -1,0 +1,719 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
+import { AlertCircle, FileJson, FileText, X } from "lucide-react";
+import {
+  generateWorkspaceSecrets,
+  parseShareFragment,
+  type WorkspaceSecrets,
+} from "./crypto/e2ee";
+import { EncryptedIdbStore } from "./storage/encrypted-idb";
+import {
+  WorkspaceDoc,
+  type DocKind,
+  type WorkspaceDocumentMeta,
+} from "./collab/workspace-doc";
+import {
+  E2EESyncProvider,
+  type ConnectionStatus,
+  type StorageStats,
+} from "./collab/sync-provider";
+import { JsonWorkbench, type JsonDrawerTab } from "./components/json/JsonWorkbench";
+import { MarkdownWorkbench } from "./components/markdown/MarkdownWorkbench";
+import { HeaderBar, type CollaboratorInfo } from "./components/HeaderBar";
+import { FileSidebar } from "./components/FileSidebar";
+import { ShareModal } from "./components/ShareModal";
+import { SnapshotsModal } from "./components/SnapshotsModal";
+import {
+  CommandPalette,
+  type CommandPaletteAction,
+} from "./components/CommandPalette";
+
+const THEME_STORAGE_KEY = "collab-ws:theme";
+const DISPLAY_NAME_STORAGE_KEY = "collab-ws:displayName";
+const USER_COLOR_STORAGE_KEY = "collab-ws:userColor";
+
+const COLLAB_COLORS = [
+  "#38bdf8",
+  "#34d399",
+  "#fbbf24",
+  "#f472b6",
+  "#a78bfa",
+  "#fb7185",
+  "#2dd4bf",
+];
+
+function readStoredTheme(): "dark" | "light" {
+  try {
+    const val = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return val === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function readStoredDisplayName(): string {
+  try {
+    const val = window.localStorage.getItem(DISPLAY_NAME_STORAGE_KEY);
+    return val && val.trim().length > 0 ? val.trim() : "Collaborator";
+  } catch {
+    return "Collaborator";
+  }
+}
+
+function readOrCreateUserColor(): string {
+  try {
+    const existing = window.localStorage.getItem(USER_COLOR_STORAGE_KEY);
+    if (existing) return existing;
+    const picked = COLLAB_COLORS[Math.floor(Math.random() * COLLAB_COLORS.length)];
+    window.localStorage.setItem(USER_COLOR_STORAGE_KEY, picked);
+    return picked;
+  } catch {
+    return COLLAB_COLORS[0];
+  }
+}
+
+function isWorkspaceRoute(pathname: string): boolean {
+  return /^\/w\/[^/]+\/?$/.test(pathname);
+}
+
+export interface AppProps {
+  wsFactory?: (url: string) => WebSocket;
+}
+
+export function App({ wsFactory }: AppProps = {}) {
+  const initialPathname =
+    typeof window !== "undefined" ? window.location.pathname : "/";
+  const isInitialWorkspacePath = isWorkspaceRoute(initialPathname);
+
+  const workspaceDocRef = useRef<WorkspaceDoc | null>(null);
+  if (!workspaceDocRef.current) {
+    const doc = new WorkspaceDoc();
+    if (!isInitialWorkspacePath) {
+      doc.createInitialScratchpad();
+    }
+    workspaceDocRef.current = doc;
+  }
+  const workspaceDoc = workspaceDocRef.current;
+
+  const [mode, setMode] = useState<"scratchpad" | "live">(
+    isInitialWorkspacePath ? "live" : "scratchpad",
+  );
+  const [secrets, setSecrets] = useState<WorkspaceSecrets | null>(null);
+  const [provider, setProvider] = useState<E2EESyncProvider | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(
+    isInitialWorkspacePath ? "connecting" : "local",
+  );
+  const [storageStats, setStorageStats] = useState<StorageStats>({
+    checkpointBytes: 0,
+    deltaBytes: 0,
+    snapshotBytes: 0,
+  });
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [isPromoting, setIsPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
+
+  const [documents, setDocuments] = useState<WorkspaceDocumentMeta[]>(() =>
+    workspaceDoc.listDocuments(),
+  );
+  const [workspaceName, setWorkspaceName] = useState<string>(() =>
+    workspaceDoc.getWorkspaceName(),
+  );
+  const [pane1DocId, setPane1DocId] = useState<string | null>(
+    () => workspaceDoc.listDocuments()[0]?.id ?? null,
+  );
+  const [pane2DocId, setPane2DocId] = useState<string | null>(
+    () => workspaceDoc.listDocuments()[1]?.id ?? null,
+  );
+  const [splitPaneOpen, setSplitPaneOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [pane1JsonDrawer, setPane1JsonDrawer] = useState<JsonDrawerTab>(null);
+
+  const [theme, setTheme] = useState<"dark" | "light">(readStoredTheme);
+  const [displayName, setDisplayName] = useState<string>(readStoredDisplayName);
+  const [userColor] = useState<string>(readOrCreateUserColor);
+  const [collaborators, setCollaborators] = useState<CollaboratorInfo[]>(() => [
+    { clientId: 0, name: displayName, color: userColor, isLocal: true },
+  ]);
+
+  const [shareOpen, setShareOpen] = useState(false);
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  const idbStoreRef = useRef<EncryptedIdbStore | null>(null);
+  const providerRef = useRef<E2EESyncProvider | null>(null);
+
+  // Apply theme class to <html> and persist
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("dark", "light");
+    root.classList.add(theme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme]);
+
+  // Persist displayName
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(DISPLAY_NAME_STORAGE_KEY, displayName);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [displayName]);
+
+  // Keep React document list & workspace name synced with Y.Doc
+  useEffect(() => {
+    const syncDocMeta = (): void => {
+      const nextDocs = workspaceDoc.listDocuments();
+      setDocuments(nextDocs);
+      setWorkspaceName(workspaceDoc.getWorkspaceName());
+      setPane1DocId((prev) => {
+        if (prev && nextDocs.some((d) => d.id === prev)) return prev;
+        return nextDocs[0]?.id ?? null;
+      });
+      setPane2DocId((prev) => {
+        if (prev && nextDocs.some((d) => d.id === prev)) return prev;
+        return null;
+      });
+    };
+
+    syncDocMeta();
+    workspaceDoc.ydoc.on("afterTransaction", syncDocMeta);
+    return () => {
+      workspaceDoc.ydoc.off("afterTransaction", syncDocMeta);
+    };
+  }, [workspaceDoc]);
+
+  const attachProvider = useCallback(
+    (nextSecrets: WorkspaceSecrets, isMounted: () => boolean): E2EESyncProvider => {
+      providerRef.current?.destroy();
+      idbStoreRef.current?.close();
+
+      const idbStore = new EncryptedIdbStore();
+      idbStoreRef.current = idbStore;
+
+      const sync = new E2EESyncProvider({
+        workspaceDoc,
+        secrets: nextSecrets,
+        idbStore,
+        wsFactory,
+      });
+      providerRef.current = sync;
+
+      sync.on("status", (status) => {
+        if (isMounted()) setConnectionStatus(status);
+      });
+      sync.on("storage", (stats) => {
+        if (isMounted()) setStorageStats(stats);
+      });
+      sync.on("error", (err) => {
+        if (isMounted() && err.code === "UNAUTHORIZED") {
+          setUrlError("Unauthorized: invalid workspace key or token in URL fragment.");
+        }
+      });
+
+      const updateAwarenessList = (): void => {
+        if (!isMounted()) return;
+        const states = sync.awareness.getStates();
+        const list: CollaboratorInfo[] = [];
+        states.forEach((state, clientId) => {
+          const user = state?.user as { name?: string; color?: string } | undefined;
+          list.push({
+            clientId,
+            name: user?.name || "Collaborator",
+            color: user?.color || COLLAB_COLORS[clientId % COLLAB_COLORS.length],
+            isLocal: clientId === sync.awareness.clientID,
+          });
+        });
+        setCollaborators(list);
+      };
+
+      sync.awareness.setLocalStateField("user", {
+        name: displayName,
+        color: userColor,
+        colorLight: `${userColor}33`,
+      });
+      sync.awareness.on("change", updateAwarenessList);
+      updateAwarenessList();
+
+      setProvider(sync);
+      void sync.connect().catch(() => {
+        // Provider emits offline/error status events and schedules reconnect automatically.
+      });
+
+      return sync;
+    },
+    [workspaceDoc, wsFactory, displayName, userColor],
+  );
+
+  // Hydrate live workspace if loaded at /w/<id>#k=...
+  useEffect(() => {
+    if (!isInitialWorkspacePath) {
+      return;
+    }
+
+    let mounted = true;
+    const isMounted = (): boolean => mounted;
+
+    void (async () => {
+      const parsed = await parseShareFragment(
+        window.location.pathname,
+        window.location.hash,
+      );
+      if (!mounted) return;
+      if (!parsed) {
+        setUrlError(
+          "Missing or invalid decryption key (#k) in the URL fragment. This workspace cannot be decrypted.",
+        );
+        setConnectionStatus("error");
+        return;
+      }
+      setSecrets(parsed);
+      attachProvider(parsed, isMounted);
+    })();
+
+    return () => {
+      mounted = false;
+      providerRef.current?.destroy();
+      providerRef.current = null;
+      idbStoreRef.current?.close();
+      idbStoreRef.current = null;
+    };
+  }, [isInitialWorkspacePath, attachProvider]);
+
+  // Cleanup provider when promoted in-place from scratchpad -> live
+  useEffect(() => {
+    return () => {
+      providerRef.current?.destroy();
+      providerRef.current = null;
+      idbStoreRef.current?.close();
+      idbStoreRef.current = null;
+    };
+  }, []);
+
+  // Update awareness when local displayName changes
+  useEffect(() => {
+    if (provider) {
+      provider.awareness.setLocalStateField("user", {
+        name: displayName,
+        color: userColor,
+        colorLight: `${userColor}33`,
+      });
+    } else {
+      setCollaborators([
+        { clientId: 0, name: displayName, color: userColor, isLocal: true },
+      ]);
+    }
+  }, [provider, displayName, userColor]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette) & Cmd/Ctrl+S (Flush sync)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void providerRef.current?.flushNow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const role: "editor" | "viewer" =
+    mode === "scratchpad" ? "editor" : (secrets?.role ?? "viewer");
+  const readOnly = role === "viewer";
+
+  const handlePromoteToLive = useCallback(async () => {
+    if (mode !== "scratchpad" || isPromoting) return;
+    setIsPromoting(true);
+    setPromoteError(null);
+    try {
+      const nextSecrets = await generateWorkspaceSecrets();
+      const response = await fetch("/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: nextSecrets.workspaceId,
+          readTokenHash: nextSecrets.readTokenHash,
+          editTokenHash: nextSecrets.editTokenHash,
+        }),
+      });
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          errPayload?.error || `Failed to create workspace (${response.status})`,
+        );
+      }
+
+      const livePath = `/w/${nextSecrets.workspaceId}#k=${nextSecrets.aesKeyBase64Url}&e=${nextSecrets.editToken}`;
+      window.history.replaceState(null, "", livePath);
+
+      setSecrets(nextSecrets);
+      setMode("live");
+      setConnectionStatus("connecting");
+      attachProvider(nextSecrets, () => true);
+      setShareOpen(true);
+    } catch (err) {
+      setPromoteError(
+        err instanceof Error ? err.message : "Failed to create live workspace",
+      );
+    } finally {
+      setIsPromoting(false);
+    }
+  }, [mode, isPromoting, attachProvider]);
+
+  const handleToggleSplitPane = useCallback(() => {
+    setSplitPaneOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setPane2DocId((curr) => {
+          if (curr && documents.some((d) => d.id === curr)) return curr;
+          const other = documents.find((d) => d.id !== pane1DocId);
+          return other?.id ?? documents[0]?.id ?? null;
+        });
+      }
+      return next;
+    });
+  }, [documents, pane1DocId]);
+
+  const handleOpenInPane2 = useCallback((docId: string) => {
+    setPane2DocId(docId);
+    setSplitPaneOpen(true);
+  }, []);
+
+  const handleCreateDoc = useCallback(
+    (name: string, kind: DocKind, initialContent = ""): void => {
+      if (readOnly) return;
+      const newId = workspaceDoc.createDocument(name, kind, initialContent);
+      setPane1DocId(newId);
+    },
+    [workspaceDoc, readOnly],
+  );
+
+  const handleCreateDocFromQuery = useCallback(
+    (name: string, content: string): void => {
+      if (readOnly) return;
+      const newId = workspaceDoc.createDocument(name, "json", content);
+      setPane1DocId(newId);
+    },
+    [workspaceDoc, readOnly],
+  );
+
+  const handleOpenJsonDrawer = useCallback(
+    (drawer: "query" | "compare"): void => {
+      const activeDoc = documents.find((d) => d.id === pane1DocId);
+      if (!activeDoc || activeDoc.kind !== "json") {
+        const firstJson = documents.find((d) => d.kind === "json");
+        if (firstJson) {
+          setPane1DocId(firstJson.id);
+        }
+      }
+      setPane1JsonDrawer(drawer);
+    },
+    [documents, pane1DocId],
+  );
+
+  const commandActions = useMemo<CommandPaletteAction[]>(() => {
+    const docActions: CommandPaletteAction[] = documents.map((doc) => ({
+      id: `doc:${doc.id}`,
+      category: "Document",
+      label: `Switch to ${doc.name}`,
+      onSelect: () => setPane1DocId(doc.id),
+    }));
+
+    return [
+      ...docActions,
+      {
+        id: "theme:toggle",
+        category: "Appearance",
+        label:
+          theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
+        onSelect: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+      },
+      {
+        id: "layout:split",
+        category: "Layout",
+        label: splitPaneOpen ? "Close Split Pane" : "Open Split Pane",
+        onSelect: handleToggleSplitPane,
+      },
+      {
+        id: "layout:sidebar",
+        category: "Layout",
+        label: sidebarOpen ? "Hide File Sidebar" : "Show File Sidebar",
+        onSelect: () => setSidebarOpen((open) => !open),
+      },
+      {
+        id: "workspace:snapshots",
+        category: "Workspace",
+        label: "Create Snapshot",
+        disabled: readOnly,
+        onSelect: () => setSnapshotsOpen(true),
+      },
+      {
+        id: "workspace:share",
+        category: "Workspace",
+        label:
+          mode === "scratchpad"
+            ? "Create & Share Live Workspace"
+            : "Share Links",
+        onSelect: () => {
+          if (mode === "scratchpad") {
+            void handlePromoteToLive();
+          } else {
+            setShareOpen(true);
+          }
+        },
+      },
+      {
+        id: "json:query",
+        category: "JSON Tools",
+        label: "Open JSON Query",
+        disabled: !documents.some((d) => d.kind === "json"),
+        onSelect: () => handleOpenJsonDrawer("query"),
+      },
+      {
+        id: "json:compare",
+        category: "JSON Tools",
+        label: "Open JSON Compare",
+        disabled: !documents.some((d) => d.kind === "json"),
+        onSelect: () => handleOpenJsonDrawer("compare"),
+      },
+    ];
+  }, [
+    documents,
+    theme,
+    splitPaneOpen,
+    sidebarOpen,
+    readOnly,
+    mode,
+    handleToggleSplitPane,
+    handlePromoteToLive,
+    handleOpenJsonDrawer,
+  ]);
+
+  const pane1Doc = documents.find((d) => d.id === pane1DocId) ?? null;
+  const pane2Doc = documents.find((d) => d.id === pane2DocId) ?? null;
+  const awareness = provider?.awareness ?? null;
+
+  const renderDocumentPane = (
+    doc: WorkspaceDocumentMeta | null,
+    paneNumber: 1 | 2,
+  ) => {
+    if (!doc) {
+      return (
+        <div className="flex h-full items-center justify-center p-6 text-xs text-[var(--text-muted)]">
+          Select or create a document from the sidebar.
+        </div>
+      );
+    }
+
+    const ytext = workspaceDoc.getDocumentText(doc.id);
+    if (!ytext) {
+      return null;
+    }
+
+    return (
+      <div
+        data-testid={`workspace-pane-${paneNumber}`}
+        className="flex h-full min-h-0 flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-xs print:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            {doc.kind === "json" ? (
+              <FileJson className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            )}
+            <span className="truncate font-medium text-[var(--text-primary)]">
+              {doc.name}
+            </span>
+            <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-muted)]">
+              {doc.kind}
+            </span>
+          </div>
+
+          {paneNumber === 2 && (
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Pane 2 document"
+                value={doc.id}
+                onChange={(e) => setPane2DocId(e.target.value)}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+              >
+                {documents.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                aria-label="Close pane 2"
+                onClick={() => setSplitPaneOpen(false)}
+                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {doc.kind === "json" ? (
+            <JsonWorkbench
+              workspaceDoc={workspaceDoc}
+              docId={doc.id}
+              awareness={awareness}
+              readOnly={readOnly}
+              theme={theme}
+              onCreateDocFromResult={handleCreateDocFromQuery}
+              activeDrawer={paneNumber === 1 ? pane1JsonDrawer : undefined}
+              onOpenDrawer={paneNumber === 1 ? setPane1JsonDrawer : undefined}
+            />
+          ) : (
+            <MarkdownWorkbench
+              ytext={ytext}
+              docName={doc.name}
+              awareness={awareness}
+              readOnly={readOnly}
+              theme={theme}
+            />
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <HeaderBar
+        workspaceName={workspaceName}
+        onRenameWorkspace={(name) => {
+          if (!readOnly) workspaceDoc.setWorkspaceName(name);
+        }}
+        readOnly={readOnly}
+        mode={mode}
+        connectionStatus={connectionStatus}
+        workspaceId={secrets?.workspaceId}
+        role={role}
+        storageStats={storageStats}
+        collaborators={collaborators}
+        displayName={displayName}
+        onDisplayNameChange={setDisplayName}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        splitPaneOpen={splitPaneOpen}
+        onToggleSplitPane={handleToggleSplitPane}
+        onOpenSnapshots={() => setSnapshotsOpen(true)}
+        onOpenShare={() => setShareOpen(true)}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onPromoteToLive={() => void handlePromoteToLive()}
+        isPromoting={isPromoting}
+        promoteError={promoteError}
+      />
+
+      {urlError ? (
+        <main className="flex flex-1 items-center justify-center p-6">
+          <div
+            role="alert"
+            className="max-w-md rounded-lg border border-red-500/40 bg-red-500/10 p-5 text-xs text-[var(--text-primary)]"
+          >
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-red-300">
+              <AlertCircle className="h-4 w-4" />
+              <span>Cannot Open Encrypted Workspace</span>
+            </div>
+            <p className="leading-relaxed text-[var(--text-secondary)]">{urlError}</p>
+            <a
+              href="/"
+              className="mt-4 inline-flex rounded bg-[var(--accent-primary)] px-3 py-1.5 font-semibold text-slate-950 hover:bg-[var(--accent-primary-hover)]"
+            >
+              Open Local Scratchpad
+            </a>
+          </div>
+        </main>
+      ) : (
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <PanelGroup direction="horizontal" className="h-full w-full">
+            {sidebarOpen && (
+              <>
+                <Panel
+                  id="file-sidebar"
+                  order={1}
+                  defaultSize={20}
+                  minSize={12}
+                  maxSize={35}
+                >
+                  <FileSidebar
+                    documents={documents}
+                    pane1DocId={pane1DocId}
+                    pane2DocId={pane2DocId}
+                    splitPaneOpen={splitPaneOpen}
+                    readOnly={readOnly}
+                    onSelectPane1={(id) => setPane1DocId(id)}
+                    onOpenInPane2={handleOpenInPane2}
+                    onCreateDoc={handleCreateDoc}
+                    onRenameDoc={(id, name) => {
+                      if (!readOnly) workspaceDoc.renameDocument(id, name);
+                    }}
+                    onDeleteDoc={(id) => {
+                      if (!readOnly) workspaceDoc.deleteDocument(id);
+                    }}
+                  />
+                </Panel>
+                <PanelResizeHandle className="w-1 bg-[var(--border-subtle)] transition-colors hover:bg-[var(--accent-primary)] print:hidden" />
+              </>
+            )}
+
+            <Panel id="main-workspace" order={2} defaultSize={80} minSize={30}>
+              {splitPaneOpen && pane2Doc ? (
+                <PanelGroup direction="horizontal" className="h-full w-full">
+                  <Panel id="pane-1" order={1} defaultSize={50} minSize={20}>
+                    {renderDocumentPane(pane1Doc, 1)}
+                  </Panel>
+                  <PanelResizeHandle className="w-1 bg-[var(--border-subtle)] transition-colors hover:bg-[var(--accent-primary)] print:hidden" />
+                  <Panel id="pane-2" order={2} defaultSize={50} minSize={20}>
+                    {renderDocumentPane(pane2Doc, 2)}
+                  </Panel>
+                </PanelGroup>
+              ) : (
+                renderDocumentPane(pane1Doc, 1)
+              )}
+            </Panel>
+          </PanelGroup>
+        </main>
+      )}
+
+      <ShareModal
+        open={shareOpen}
+        secrets={secrets}
+        onClose={() => setShareOpen(false)}
+      />
+
+      <SnapshotsModal
+        open={snapshotsOpen}
+        onClose={() => setSnapshotsOpen(false)}
+        workspaceDoc={workspaceDoc}
+        provider={provider}
+        readOnly={readOnly}
+        displayName={displayName}
+        snapshotBytes={storageStats.snapshotBytes}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        actions={commandActions}
+      />
+    </div>
+  );
+}
+
+export default App;
