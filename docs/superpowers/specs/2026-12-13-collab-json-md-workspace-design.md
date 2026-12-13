@@ -4,7 +4,7 @@
 - **Date:** 2026-12-13
 - **Target Repo:** `d:\Code\json-editor-with-multi-session`
 - **Glossary:** [GLOSSARY.md](../../../GLOSSARY.md)
-- **ADRs:** [0001](../../adr/0001-single-do-encrypted-log.md), [0002](../../adr/0002-e2ee-capability-links.md), [0003](../../adr/0003-codemirror-yjs-unified-editor.md)
+- **ADRs:** [0001](../../adr/0001-single-do-encrypted-log.md), [0002](../../adr/0002-e2ee-capability-links.md), [0003](../../adr/0003-codemirror-yjs-unified-editor.md), [0004](../../adr/0004-npm-workspaces-monorepo.md)
 
 ---
 
@@ -28,7 +28,7 @@ This project builds a **zero-knowledge, real-time collaborative developer workbe
 - Server-enforced Editor vs. Viewer Share Links (Viewers cannot write updates, rename Documents, manage Snapshots, or trigger compaction).
 - JSON workbench: Code, two-way Tree, and two-way Table views; Format, Minify, Repair, Sort Keys; live `@jsonquerylang/jsonquery` playground (filter, find, pluck, sort, map, export result to new Document or replace active); semantic JSON Compare/Diff with per-path apply; JSON Schema validation.
 - Markdown workbench: StackEdit-style Split/Edit/Preview modes with line-mapped synchronized scroll, GFM tables & task lists, KaTeX math, Mermaid diagrams, Shiki syntax-highlighted code blocks, Outline/TOC, export `.md`, standalone `.html`, and Print-to-PDF.
-- Cloudflare Free tier reliability via `@cloudflare/vite-plugin`, Workers Static Assets, SQLite-backed Durable Objects (`new_sqlite_classes`), and the WebSocket Hibernation API.
+- Cloudflare Free tier reliability via an `npm` workspaces monorepo (`packages/shared`, `apps/web`, `apps/worker`) deploying as a single Cloudflare Worker with Workers Static Assets, SQLite-backed Durable Objects (`new_sqlite_classes`), and the WebSocket Hibernation API.
 
 ### Non-Goals (Deferred to v2+)
 - User accounts, OAuth login, personal dashboards, or team org management.
@@ -245,7 +245,11 @@ CREATE TABLE IF NOT EXISTS snapshots (
 - **Layout:** Dark-first IDE theme (+ Light mode toggle), collapsible File Sidebar + 1–2 resizable Panes (`react-resizable-panels`) + collapsible bottom Drawer (`Query` | `Schema` | `Compare`), `Cmd/Ctrl+K` Command Palette.
 - **Header:** Inline Workspace Name, `[E2EE 🔒]` security popover, active Collaborator avatars + local display name editor, **Snapshots** modal, **Share** modal (Edit Link vs. View-Only Link with fragment security note), **Storage Meter** (against 4 MB cap), connection badge (`Local Scratchpad` / `Synced` / `Syncing` / `Offline` / `Read-Only`).
 - **View-Only Mode UX:** Viewers see a `"View Only"` pill, CodeMirror is read-only, and mutating buttons are disabled — while Viewers can still switch Code/Tree/Table/Preview, run `jsonquery`, compare Documents, and export locally.
-- **Deployment (`wrangler.jsonc`):** `@cloudflare/vite-plugin`, `compatibility_date: "2026-12-13"`, `observability.enabled: true`, `observability.traces.enabled: true` (structured JSON logs emitting only workspaceId prefix, status, and byte counts — never tokens or payloads), `new_sqlite_classes: ["WorkspaceDO"]`, `assets.not_found_handling: "single-page-application"`, `*.workers.dev` default + commented custom subdomain `routes` block.
+- **Monorepo Layout (`npm` workspaces):**
+  - `packages/shared` (`@collab-ws/shared`): Wire protocol binary codecs, control message types, and guardrail constants.
+  - `apps/web` (`@collab-ws/web`): React 19 + Vite 6 + TypeScript + Tailwind SPA (`npm run dev` runs Vite on `:5173` with `/api` HTTP + WebSocket proxy to `127.0.0.1:8787`).
+  - `apps/worker` (`@collab-ws/worker`): Cloudflare Worker + `WorkspaceDO` (`wrangler dev --port 8787` locally, `workerd` runtime tests via `@cloudflare/vitest-plugin`).
+- **Deployment (`apps/worker/wrangler.jsonc`):** `main: "src/index.ts"`, `compatibility_date: "2026-12-13"`, `observability.enabled: true`, `observability.traces.enabled: true` (structured JSON logs emitting only workspaceId prefix, status, and byte counts — never tokens or payloads), `new_sqlite_classes: ["WorkspaceDO"]`, `assets: { directory: "../web/dist", not_found_handling: "single-page-application", binding: "ASSETS" }`, `*.workers.dev` default + commented custom subdomain `routes` block.
 
 ---
 

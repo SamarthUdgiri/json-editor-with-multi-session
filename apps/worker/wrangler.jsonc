@@ -1,0 +1,35 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "collab-json-md-workspace",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-13",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORKSPACE_DO",
+        "class_name": "WorkspaceDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "WorkspaceDO"
+      ]
+    }
+  ],
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS"
+  }
+  // Custom subdomain deployment: uncomment and replace with your Cloudflare zone subdomain
+  // ,"routes": [{ "pattern": "pad.yourdomain.com", "custom_domain": true }]
+}
