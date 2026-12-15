@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { applyDiffEntryToTarget, compareJsonDocuments } from "../../src/json/json-diff";
+import { compareJsonDocumentsAsync, createJsonDiffClient } from "../../src/json/json-diff-worker-client";
 
 describe("json-diff", () => {
   it("reports zero diffs for identical JSON with different whitespace and key order by default", () => {
@@ -140,5 +141,76 @@ describe("json-diff", () => {
   it("returns { ok: false } gracefully when either JSON input is invalid (Review Focus #4)", () => {
     expect(compareJsonDocuments("{ bad", "{}").ok).toBe(false);
     expect(compareJsonDocuments("{}", "[ bad").ok).toBe(false);
+  });
+
+  it("uses fast linear fallback for 5,000-element disjoint arrays without quadratic LCS OOM", () => {
+    const leftArr = Array.from({ length: 5000 }, (_, i) => i * 2);
+    const rightArr = Array.from({ length: 5000 }, (_, i) => i * 2 + 1);
+    const start = performance.now();
+    const res = compareJsonDocuments(JSON.stringify(leftArr), JSON.stringify(rightArr));
+    const elapsedMs = performance.now() - start;
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.entries).toHaveLength(5000);
+      expect(res.entries[0]).toMatchObject({ kind: "modified", path: [0], leftValue: 0, rightValue: 1 });
+    }
+    expect(elapsedMs).toBeLessThan(1500);
+  });
+
+  it("cancels and terminates hung diff Worker on AbortSignal", async () => {
+    const terminate = vi.fn();
+    const fakeWorker = {
+      postMessage: vi.fn(),
+      terminate,
+      onmessage: null,
+      onerror: null,
+    } as unknown as Worker;
+
+    const controller = new AbortController();
+    const promise = compareJsonDocumentsAsync("[1]", "[2]", {
+      signal: controller.signal,
+      workerFactory: () => fakeWorker,
+    });
+    controller.abort();
+    const res = await promise;
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(res.ok).toBe(false);
+  });
+
+  it("rejects deeply nested JSON without throwing RangeError and isolates split-pane diff clients", async () => {
+    const deep = "[".repeat(5000) + "]".repeat(5000);
+    const deepRes = compareJsonDocuments(deep, "[]");
+    expect(deepRes.ok).toBe(false);
+    if (!deepRes.ok) {
+      expect(deepRes.error).toMatch(/depth/i);
+    }
+
+    const clientA = createJsonDiffClient();
+    const clientB = createJsonDiffClient();
+    const makeWorker = () => {
+      const worker = {
+        terminate: vi.fn(),
+        onmessage: null as ((ev: MessageEvent) => void) | null,
+        onerror: null,
+        postMessage: vi.fn((data: { id: number }) => {
+          setTimeout(() => {
+            worker.onmessage?.({
+              data: { id: data.id, result: { ok: true, entries: [], delta: undefined } },
+            } as MessageEvent);
+          }, 15);
+        }),
+      };
+      return worker as unknown as Worker;
+    };
+
+    const [resA, resB] = await Promise.all([
+      clientA.compare("{}", "{}", { workerFactory: makeWorker }),
+      clientB.compare("[]", "[]", { workerFactory: makeWorker }),
+    ]);
+    expect(resA.ok).toBe(true);
+    expect(resB.ok).toBe(true);
+    clientA.dispose();
+    clientB.dispose();
   });
 });

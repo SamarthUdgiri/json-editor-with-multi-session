@@ -527,6 +527,7 @@ describe("E2EESyncProvider", () => {
       secrets.workspaceId,
       "checkpoint",
       relay.checkpoint!.payload,
+      { aadContext: `upToSeq:${relay.checkpoint!.upToSeq}` },
     );
     const checkDoc = new WorkspaceDoc();
     Y.applyUpdate(checkDoc.ydoc, decCheckpoint);
@@ -578,5 +579,151 @@ describe("E2EESyncProvider", () => {
     // Editor deletes snapshot
     await editor.provider.deleteSnapshot(list[0].id);
     expect(await editor.provider.listSnapshots()).toHaveLength(0);
+  });
+
+  it("rejects forged checkpoint upToSeq and swapped snapshot body/id via AAD binding", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    const relay = new InMemoryRelay();
+    const a = await makeProvider(secrets, relay);
+    const docId = a.doc.createDocument("a.json", "json", '{"v":1}');
+    await a.provider.connect();
+
+    // Create two distinct snapshots
+    await a.provider.createSnapshot("Snap A", "Alice");
+    a.doc.getDocumentText(docId)!.delete(0, 7);
+    a.doc.getDocumentText(docId)!.insert(0, '{"v":2}');
+    await vi.advanceTimersByTimeAsync(LIMITS.UPDATE_BATCH_MS + 10);
+    await a.provider.createSnapshot("Snap B", "Alice");
+
+    const list = await a.provider.listSnapshots();
+    expect(list).toHaveLength(2);
+    const snapA = list.find((s) => s.label === "Snap A")!;
+    const snapB = list.find((s) => s.label === "Snap B")!;
+
+    // Server replays Snap A's bodyBase64 under Snap B's id -> AAD body:${id} must reject
+    const rawSnapA = relay.snapshots.get(snapA.id)!;
+    const rawSnapB = relay.snapshots.get(snapB.id)!;
+    relay.snapshots.set(snapB.id, {
+      ...rawSnapB,
+      bodyBase64: rawSnapA.bodyBase64,
+    });
+    await expect(a.provider.loadSnapshot(snapB.id)).rejects.toThrow();
+
+    // Server swaps metaBase64 between snapshots -> snapshot_list_res AAD meta:${id} must reject
+    relay.snapshots.set(snapB.id, {
+      ...rawSnapB,
+      metaBase64: rawSnapA.metaBase64,
+    });
+    await expect(a.provider.listSnapshots()).rejects.toThrow();
+
+    // Forged checkpoint upToSeq (0xFFFFFFFF) with valid ciphertext for upToSeq=1 must fail AAD
+    const providerErrors: Array<{ code?: string; message: string }> = [];
+    a.provider.on("error", (err) => providerErrors.push(err));
+    const socket = Array.from(relay.sockets.keys())[0];
+    const validCpFor1 = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "checkpoint",
+      Y.encodeStateAsUpdate(a.doc.ydoc),
+      { aadContext: "upToSeq:1" },
+    );
+    socket.receiveBinary(encodeCheckpointFrame(0xffff_ffff, validCpFor1));
+    await waitUntil(() => providerErrors.length > 0);
+
+    // Subsequent valid update at seq > lastSeq MUST still be accepted (not poisoned by 0xFFFFFFFF)
+    const nextSeq = relay.lastSeq + 1;
+    const remoteDoc = new WorkspaceDoc();
+    Y.applyUpdate(remoteDoc.ydoc, Y.encodeStateAsUpdate(a.doc.ydoc));
+    let capturedUpdate: Uint8Array | null = null;
+    remoteDoc.ydoc.on("update", (u) => {
+      capturedUpdate = u;
+    });
+    remoteDoc.getDocumentText(docId)!.insert(0, " ");
+    const encUpdate = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "update",
+      capturedUpdate!,
+    );
+    socket.receiveBinary(encodeServerUpdate(nextSeq, encUpdate));
+    await waitUntil(() => a.doc.getDocumentText(docId)?.toString().startsWith(" ") === true);
+  });
+
+  it("honors server auth_ok.role downgrade and clears IDB on NOT_FOUND", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    const relay = new InMemoryRelay();
+    const a = await makeProvider(secrets, relay);
+    const roles: Array<"editor" | "viewer"> = [];
+    a.provider.on("role", (r) => roles.push(r));
+
+    // Seed IDB to verify NOT_FOUND clears it
+    await a.store.saveCheckpoint(
+      secrets.workspaceId,
+      secrets.aesKeyBytes,
+      1,
+      Y.encodeStateAsUpdate(a.doc.ydoc),
+    );
+
+    // Custom socket that downgrades role to "viewer" in auth_ok despite #e
+    const downgradeWsFactory = () => {
+      const sock = new MockSocket((s, data) => {
+        if (typeof data === "string" && data !== "ping") {
+          const msg = JSON.parse(data) as ClientControlMessage;
+          if (msg.type === "auth") {
+            s.receiveText({
+              type: "auth_ok",
+              role: "viewer",
+              lastSeq: 0,
+              checkpointSeq: 0,
+              checkpointBytes: 0,
+              deltaBytes: 0,
+              snapshotBytes: 0,
+              peerCount: 1,
+            });
+            s.receiveText({ type: "sync_complete", lastSeq: 0 });
+          }
+        }
+      });
+      queueMicrotask(() => sock.open());
+      return sock as unknown as WebSocket;
+    };
+
+    const downgradedProvider = new E2EESyncProvider({
+      workspaceDoc: new WorkspaceDoc(),
+      secrets,
+      idbStore: a.store,
+      wsFactory: downgradeWsFactory,
+    });
+    providers.push(downgradedProvider);
+    const observedRoles: Array<"editor" | "viewer"> = [];
+    downgradedProvider.on("role", (r) => observedRoles.push(r));
+    await downgradedProvider.connect();
+    expect(downgradedProvider.getRole()).toBe("viewer");
+    expect(observedRoles).toEqual(["viewer"]);
+
+    // NOT_FOUND during auth clears IDB and rejects connect
+    const notFoundFactory = () => {
+      const sock = new MockSocket((s, data) => {
+        if (typeof data === "string") {
+          s.receiveText({ type: "error", code: "NOT_FOUND", message: "Workspace missing" });
+          s.close(4004, "NOT_FOUND");
+        }
+      });
+      queueMicrotask(() => sock.open());
+      return sock as unknown as WebSocket;
+    };
+
+    const nfProvider = new E2EESyncProvider({
+      workspaceDoc: new WorkspaceDoc(),
+      secrets,
+      idbStore: a.store,
+      wsFactory: notFoundFactory,
+    });
+    providers.push(nfProvider);
+    await expect(nfProvider.connect()).rejects.toThrow(/not found/i);
+    await waitUntil(async () => {
+      const loaded = await a.store.load(secrets.workspaceId, secrets.aesKeyBytes);
+      return loaded.checkpoint === null && loaded.lastSyncedSeq === 0;
+    });
   });
 });

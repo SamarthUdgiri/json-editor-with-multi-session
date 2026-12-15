@@ -53,8 +53,12 @@ const HEADING_DEPTH_BY_TAG: Record<string, number> = {
   h4: 4,
 };
 
-const SAFE_INLINE_STYLE_REGEX =
-  /^[a-z-]+\s*:\s*[a-zA-Z0-9.\-%\s#,]+(\s*;\s*[a-z-]+\s*:\s*[a-zA-Z0-9.\-%\s#,]+)*\s*;?$/;
+const SAFE_STYLE_PROP_NAMES =
+  "(?:color|background-color|font-style|font-weight|font-size|text-decoration|top|bottom|left|right|margin|margin-top|margin-right|margin-bottom|margin-left|padding|padding-top|padding-right|padding-bottom|padding-left|width|min-width|height|vertical-align|border-bottom-width|border-top-width|border-color)";
+
+const SAFE_INLINE_STYLE_REGEX = new RegExp(
+  `^${SAFE_STYLE_PROP_NAMES}\\s*:\\s*[a-zA-Z0-9.\\-%\\s#,]+(\\s*;\\s*${SAFE_STYLE_PROP_NAMES}\\s*:\\s*[a-zA-Z0-9.\\-%\\s#,]+)*\\s*;?$`,
+);
 
 const SAFE_CLASS_TOKEN_REGEX = /^[a-zA-Z0-9_-]+$/;
 
@@ -240,7 +244,7 @@ function extractTocAndAssignIds(tree: Root): TocHeading[] {
   return toc;
 }
 
-function hardenExternalLinks(tree: Root): void {
+export function hardenExternalLinks(tree: Root): void {
   visit(tree, "element", (node: Element) => {
     if (node.tagName !== "a") {
       return;
@@ -281,6 +285,7 @@ async function getLazyShiki(): Promise<{
     highlighterPromise = shiki.createHighlighter({
       themes: ["github-dark", "github-light"],
       langs: [],
+      engine: shiki.createJavaScriptRegexEngine({ forgiving: true }),
     });
   }
   const highlighter = await highlighterPromise;
@@ -383,7 +388,7 @@ export async function renderMarkdownToSafeHtml(
     .use(remarkMath)
     .use(remarkRehype)
     .use(rehypeSourceLine)
-    .use(rehypeKatex)
+    .use(rehypeKatex, { maxSize: 10, maxExpand: 100 })
     .use(rehypeSanitize, markdownSanitizeSchema);
 
   const mdast = processor.parse(markdown);

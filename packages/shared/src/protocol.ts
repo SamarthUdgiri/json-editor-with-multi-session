@@ -1,4 +1,4 @@
-import type { WsErrorCode } from "./constants.js";
+import { LIMITS, type WsErrorCode } from "./constants.js";
 
 /** Binary WebSocket frame opcodes (1-byte prefix). */
 export const Opcode = {
@@ -160,6 +160,11 @@ export function encodeAwarenessFrame(payload: Uint8Array): Uint8Array {
 
 /** Decodes an ephemeral awareness frame: `[0x03][encryptedAwarenessBlob]`. */
 export function decodeAwarenessFrame(frame: Uint8Array): Uint8Array {
+  if (frame.byteLength > 1 + LIMITS.MAX_AWARENESS_BYTES) {
+    throw new RangeError(
+      `awareness frame exceeds ${LIMITS.MAX_AWARENESS_BYTES} byte payload cap (got ${frame.byteLength - 1})`,
+    );
+  }
   return decodeOpcodeFrame(frame, Opcode.AWARENESS, "awareness");
 }
 

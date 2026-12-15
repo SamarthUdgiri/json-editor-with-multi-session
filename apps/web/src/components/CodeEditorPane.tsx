@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import * as Y from "yjs";
 import type { Awareness } from "y-protocols/awareness";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import { createSanitizedAwarenessProxy } from "../collab/awareness-sanitize";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
@@ -180,6 +181,8 @@ export function CodeEditorPane({
         ...(isReadOnly ? [] : yUndoManagerKeymap),
       ]);
 
+    const safeAwareness = awareness ? createSanitizedAwarenessProxy(awareness) : null;
+
     const state = EditorState.create({
       doc: ytext.toString(),
       extensions: [
@@ -218,7 +221,7 @@ export function CodeEditorPane({
                 : "Markdown code editor"),
           }),
         ),
-        yCollab(ytext, awareness, {
+        yCollab(ytext, safeAwareness, {
           undoManager: undoManager ?? false,
         }),
       ],

@@ -15,9 +15,17 @@ import {
   type WsErrorCode,
 } from "@collab-ws/shared";
 
-export interface WorkerEnv extends Env {
+export type WorkerEnv = Omit<Env, "TURNSTILE_HOSTNAMES"> & {
   TURNSTILE_SECRET_KEY?: string;
-}
+  TURNSTILE_SECRET?: string;
+  TURNSTILE_HOSTNAMES?: string;
+  TURNSTILE_HOSTNAME?: string;
+  ALLOW_UNAUTH_CREATE?: string;
+};
+
+const AWARENESS_RATE_WINDOW_MS = 1000;
+const AWARENESS_RATE_MAX_FRAMES = 20;
+const MAX_AUTH_TOKEN_LENGTH = 256;
 
 interface SocketAttachment {
   authenticated: boolean;
@@ -118,13 +126,11 @@ async function verifyTokenHash(token: string, expectedHexHash: string): Promise<
  */
 export class WorkspaceDO extends DurableObject<WorkerEnv> {
   private wsPrefix = "unknown";
+  private readonly awarenessRateWindows = new Map<WebSocket, { windowStart: number; count: number }>();
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    this.ctx.blockConcurrencyWhile(async () => {
-      this.initSchema();
-    });
   }
 
   private initSchema(): void {
@@ -348,6 +354,7 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    this.awarenessRateWindows.delete(ws);
     const attachment = this.getAttachment(ws);
     this.logEvent("ws_close", {
       workspacePrefix: attachment.wsPrefix,
@@ -361,6 +368,7 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.awarenessRateWindows.delete(ws);
     const attachment = this.getAttachment(ws);
     this.logEvent("ws_error", {
       workspacePrefix: attachment.wsPrefix,
@@ -370,15 +378,18 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
 
   /** Fires after 30 days of inactivity and wipes all SQLite state for this Workspace. */
   async alarm(): Promise<void> {
-    for (const socket of this.ctx.getWebSockets()) {
-      try {
-        socket.close(1001, "Workspace expired");
-      } catch {
-        // Ignore close errors
+    await this.ctx.blockConcurrencyWhile(async () => {
+      for (const socket of this.ctx.getWebSockets()) {
+        try {
+          socket.close(1001, "Workspace expired");
+        } catch {
+          // Ignore close errors
+        }
       }
-    }
-    this.logEvent("workspace_expired", { bytes: 0 });
-    await this.ctx.storage.deleteAll();
+      this.awarenessRateWindows.clear();
+      this.logEvent("workspace_expired", { bytes: 0 });
+      await this.ctx.storage.deleteAll();
+    });
   }
 
   private async handleUnauthenticated(
@@ -412,8 +423,13 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
       !parsed ||
       parsed.type !== "auth" ||
       typeof parsed.readToken !== "string" ||
+      parsed.readToken.length === 0 ||
+      parsed.readToken.length > MAX_AUTH_TOKEN_LENGTH ||
       typeof parsed.clientId !== "string" ||
-      parsed.clientId.length === 0
+      parsed.clientId.length === 0 ||
+      parsed.clientId.length > LIMITS.MAX_CLIENT_ID_LENGTH ||
+      (parsed.editToken !== undefined &&
+        (typeof parsed.editToken !== "string" || parsed.editToken.length > MAX_AUTH_TOKEN_LENGTH))
     ) {
       rejectUnauthorized("Invalid auth frame");
       return;
@@ -454,18 +470,34 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
     ws.serializeAttachment(nextAttachment);
 
     const now = Date.now();
-    this.ctx.storage.sql.exec("UPDATE workspace_meta SET last_active_at = ? WHERE id = 1", now);
+    const freshMeta = this.ctx.storage.transactionSync(() => {
+      const current = this.getMeta();
+      if (!current) {
+        return null;
+      }
+      this.ctx.storage.sql.exec("UPDATE workspace_meta SET last_active_at = ? WHERE id = 1", now);
+      return { ...current, last_active_at: now };
+    });
+    if (!freshMeta) {
+      this.sendError(ws, "NOT_FOUND", "Workspace does not exist");
+      try {
+        ws.close(4004, "NOT_FOUND");
+      } catch {
+        // Ignore close errors
+      }
+      return;
+    }
     await this.resetInactivityAlarm(now);
 
     const peerCount = this.getAuthenticatedSockets().length;
     this.sendJson(ws, {
       type: "auth_ok",
       role,
-      lastSeq: meta.last_seq,
-      checkpointSeq: meta.checkpoint_seq,
-      checkpointBytes: meta.checkpoint_bytes,
-      deltaBytes: meta.delta_bytes,
-      snapshotBytes: meta.snapshot_bytes,
+      lastSeq: freshMeta.last_seq,
+      checkpointSeq: freshMeta.checkpoint_seq,
+      checkpointBytes: freshMeta.checkpoint_bytes,
+      deltaBytes: freshMeta.delta_bytes,
+      snapshotBytes: freshMeta.snapshot_bytes,
       peerCount,
     });
 
@@ -474,7 +506,7 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
         ? Math.floor(parsed.sinceSeq)
         : 0;
 
-    if (sinceSeq < meta.checkpoint_seq) {
+    if (sinceSeq < freshMeta.checkpoint_seq) {
       const cpRows = this.ctx.storage.sql
         .exec<CheckpointRow>("SELECT up_to_seq, payload FROM checkpoint WHERE id = 1")
         .toArray();
@@ -483,7 +515,7 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
       }
     }
 
-    const minDeltaSeq = Math.max(sinceSeq, meta.checkpoint_seq);
+    const minDeltaSeq = Math.max(sinceSeq, freshMeta.checkpoint_seq);
     const deltaRows = this.ctx.storage.sql
       .exec<UpdateRow>("SELECT seq, payload FROM updates WHERE seq > ? ORDER BY seq ASC", minDeltaSeq)
       .toArray();
@@ -492,7 +524,7 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
       ws.send(encodeServerUpdate(row.seq, toUint8Array(row.payload)));
     }
 
-    this.sendJson(ws, { type: "sync_complete", lastSeq: meta.last_seq });
+    this.sendJson(ws, { type: "sync_complete", lastSeq: freshMeta.last_seq });
     this.logEvent("ws_auth", {
       workspacePrefix: nextAttachment.wsPrefix,
       role,
@@ -780,6 +812,20 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
         };
       }
 
+      const remaining = this.ctx.storage.sql
+        .exec<{ total: number }>(
+          "SELECT COALESCE(SUM(LENGTH(payload)), 0) AS total FROM updates WHERE seq > ?",
+          upToSeq,
+        )
+        .one();
+      if (payload.byteLength + remaining.total > LIMITS.HARD_CEILING_BYTES) {
+        return {
+          ok: false as const,
+          code: "PAYLOAD_TOO_LARGE" as const,
+          message: "Checkpoint plus retained deltas exceeds 5 MB hard ceiling",
+        };
+      }
+
       this.ctx.storage.sql.exec(
         `INSERT INTO checkpoint (id, up_to_seq, payload, updated_at)
          VALUES (1, ?, ?, ?)
@@ -794,10 +840,6 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
 
       // Preserve any concurrent deltas with seq > upToSeq
       this.ctx.storage.sql.exec("DELETE FROM updates WHERE seq <= ?", upToSeq);
-
-      const remaining = this.ctx.storage.sql
-        .exec<{ total: number }>("SELECT COALESCE(SUM(LENGTH(payload)), 0) AS total FROM updates")
-        .one();
 
       const checkpointBytes = payload.byteLength;
       const deltaBytes = remaining.total;
@@ -845,12 +887,32 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
   }
 
   private handleAwarenessFrame(ws: WebSocket, frame: Uint8Array): void {
+    if (frame.byteLength > 1 + LIMITS.MAX_AWARENESS_BYTES) {
+      this.sendError(
+        ws,
+        "PAYLOAD_TOO_LARGE",
+        `Awareness frame exceeds ${LIMITS.MAX_AWARENESS_BYTES} byte limit`,
+      );
+      return;
+    }
     try {
       decodeAwarenessFrame(frame);
     } catch {
       this.sendError(ws, "INVALID_FRAME", "Malformed awareness frame");
       return;
     }
+
+    const now = Date.now();
+    const rate = this.awarenessRateWindows.get(ws);
+    if (!rate || now - rate.windowStart >= AWARENESS_RATE_WINDOW_MS) {
+      this.awarenessRateWindows.set(ws, { windowStart: now, count: 1 });
+    } else if (rate.count >= AWARENESS_RATE_MAX_FRAMES) {
+      this.sendError(ws, "LIMIT_EXCEEDED", "Awareness rate limit exceeded");
+      return;
+    } else {
+      rate.count += 1;
+    }
+
     // Ephemeral in-memory relay only; never written to SQLite
     this.broadcastBinary(frame, ws);
   }

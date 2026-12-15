@@ -26,7 +26,7 @@ function sortValueKeys(value: unknown, direction: "asc" | "desc"): unknown {
     return direction === "asc" ? cmp : -cmp;
   });
 
-  const sorted: Record<string, unknown> = {};
+  const sorted = Object.create(null) as Record<string, unknown>;
   for (const key of keys) {
     sorted[key] = sortValueKeys(value[key], direction);
   }

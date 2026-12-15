@@ -135,4 +135,59 @@ describe("E2EE Web Crypto + gzip layer", () => {
       decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", new Uint8Array(10)),
     ).rejects.toThrow();
   });
+
+  it("enforces optional aadContext binding and aborts gzip decompression exceeding maxOutputBytes", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    const zeros = new Uint8Array(64 * 1024); // compresses to < 1 KiB
+    const encrypted = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "awareness",
+      zeros,
+      { aadContext: "ctx-1" },
+    );
+    expect(encrypted.byteLength).toBeLessThan(1024);
+
+    // Mismatched aadContext fails GCM auth
+    await expect(
+      decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encrypted, {
+        aadContext: "ctx-2",
+      }),
+    ).rejects.toThrow();
+
+    // Missing aadContext fails GCM auth
+    await expect(
+      decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encrypted),
+    ).rejects.toThrow();
+
+    // Exceeding maxOutputBytes aborts decompression without returning full buffer
+    await expect(
+      decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encrypted, {
+        aadContext: "ctx-1",
+        maxOutputBytes: 4096,
+      }),
+    ).rejects.toThrow(/exceeds maximum/i);
+
+    // Exceeding maxOutputBytes aborts decompression on large compressible (1 MiB) payloads too
+    const oneMegZeros = new Uint8Array(1024 * 1024);
+    const encOneMeg = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "awareness",
+      oneMegZeros,
+    );
+    expect(encOneMeg.byteLength).toBeLessThan(4096);
+    await expect(
+      decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encOneMeg, {
+        maxOutputBytes: 4096,
+      }),
+    ).rejects.toThrow(/exceeds maximum/i);
+
+    // Within maxOutputBytes succeeds
+    const ok = await decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encrypted, {
+      aadContext: "ctx-1",
+      maxOutputBytes: 64 * 1024,
+    });
+    expect(ok.byteLength).toBe(64 * 1024);
+  });
 });

@@ -3,6 +3,7 @@ import { decryptFrame, encryptFrame } from "../crypto/e2ee";
 const DB_NAME = "collab-ws-e2ee-v1";
 const DB_VERSION = 1;
 const STORE_NAME = "workspaces";
+const MAX_IDB_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 
 interface StoredWorkspaceRecord {
   workspaceId: string;
@@ -157,12 +158,16 @@ export class EncryptedIdbStore {
 
     // Decrypt outside the IDB transaction since crypto.subtle awaits yield microtasks.
     const checkpoint = raw.encryptedCheckpoint
-      ? await decryptFrame(aesKeyBytes, workspaceId, "checkpoint", toUint8Array(raw.encryptedCheckpoint))
+      ? await decryptFrame(aesKeyBytes, workspaceId, "checkpoint", toUint8Array(raw.encryptedCheckpoint), {
+          maxOutputBytes: MAX_IDB_DECOMPRESSED_BYTES,
+        })
       : null;
 
     const outbox: Uint8Array[] = [];
     for (const encItem of raw.encryptedOutbox ?? []) {
-      const dec = await decryptFrame(aesKeyBytes, workspaceId, "update", toUint8Array(encItem));
+      const dec = await decryptFrame(aesKeyBytes, workspaceId, "update", toUint8Array(encItem), {
+        maxOutputBytes: MAX_IDB_DECOMPRESSED_BYTES,
+      });
       outbox.push(dec);
     }
 

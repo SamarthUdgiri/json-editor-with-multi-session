@@ -217,15 +217,44 @@ async function importAesGcmKey(aesKeyBytes: Uint8Array, usage: KeyUsage): Promis
   );
 }
 
+export interface EncryptFrameOptions {
+  aadContext?: string;
+}
+
+export interface DecryptFrameOptions {
+  aadContext?: string;
+  maxOutputBytes?: number;
+}
+
+function buildFrameAad(
+  workspaceId: string,
+  frameKind: FrameKind,
+  aadContext?: string,
+): Uint8Array {
+  const aadStr =
+    aadContext !== undefined && aadContext.length > 0
+      ? `${workspaceId}:${frameKind}:${aadContext}`
+      : `${workspaceId}:${frameKind}`;
+  return textEncoder.encode(aadStr);
+}
+
 async function pipeThroughStream(
   input: Uint8Array,
   stream: CompressionStream | DecompressionStream,
+  maxOutputBytes?: number,
 ): Promise<Uint8Array> {
+  let limitExceededError: Error | null = null;
+
   const writeAll = async (): Promise<void> => {
     const writer = stream.writable.getWriter();
     try {
       await writer.write(new Uint8Array(toArrayBuffer(input)));
       await writer.close();
+    } catch (err) {
+      if (limitExceededError) {
+        return;
+      }
+      throw err;
     } finally {
       writer.releaseLock();
     }
@@ -239,6 +268,13 @@ async function pipeThroughStream(
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (maxOutputBytes !== undefined && totalBytes + value.byteLength > maxOutputBytes) {
+          limitExceededError = new RangeError(
+            `Decompressed payload exceeds maximum ${maxOutputBytes} bytes`,
+          );
+          await reader.cancel(limitExceededError.message).catch(() => {});
+          throw limitExceededError;
+        }
         chunks.push(value);
         totalBytes += value.byteLength;
       }
@@ -254,8 +290,14 @@ async function pipeThroughStream(
     return output;
   };
 
-  const [output] = await Promise.all([readAll(), writeAll()]);
-  return output;
+  const [readResult, writeResult] = await Promise.allSettled([readAll(), writeAll()]);
+  if (readResult.status === "rejected") {
+    throw readResult.reason;
+  }
+  if (writeResult.status === "rejected") {
+    throw writeResult.reason;
+  }
+  return readResult.value;
 }
 
 /** Gzip-compresses plaintext and encrypts with AES-256-GCM (12-byte random IV + AAD). */
@@ -264,6 +306,7 @@ export async function encryptFrame(
   workspaceId: string,
   frameKind: FrameKind,
   plaintext: Uint8Array,
+  options?: EncryptFrameOptions,
 ): Promise<Uint8Array> {
   if (!WORKSPACE_ID_REGEX.test(workspaceId)) {
     throw new Error("Invalid workspaceId format");
@@ -271,13 +314,13 @@ export async function encryptFrame(
   const compressed = await pipeThroughStream(plaintext, new CompressionStream("gzip"));
   const iv = crypto.getRandomValues(new Uint8Array(GCM_IV_BYTES));
   const key = await importAesGcmKey(aesKeyBytes, "encrypt");
-  const additionalData = textEncoder.encode(`${workspaceId}:${frameKind}`);
+  const additionalData = buildFrameAad(workspaceId, frameKind, options?.aadContext);
 
   const ciphertextBuffer = await crypto.subtle.encrypt(
     {
       name: "AES-GCM",
       iv,
-      additionalData,
+      additionalData: toArrayBuffer(additionalData),
     },
     key,
     toArrayBuffer(compressed),
@@ -296,6 +339,7 @@ export async function decryptFrame(
   workspaceId: string,
   frameKind: FrameKind,
   encrypted: Uint8Array,
+  options?: DecryptFrameOptions,
 ): Promise<Uint8Array> {
   if (!WORKSPACE_ID_REGEX.test(workspaceId)) {
     throw new Error("Invalid workspaceId format");
@@ -309,17 +353,21 @@ export async function decryptFrame(
   const iv = encrypted.slice(0, GCM_IV_BYTES);
   const ciphertext = encrypted.slice(GCM_IV_BYTES);
   const key = await importAesGcmKey(aesKeyBytes, "decrypt");
-  const additionalData = textEncoder.encode(`${workspaceId}:${frameKind}`);
+  const additionalData = buildFrameAad(workspaceId, frameKind, options?.aadContext);
 
   const compressedBuffer = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
       iv,
-      additionalData,
+      additionalData: toArrayBuffer(additionalData),
     },
     key,
     toArrayBuffer(ciphertext),
   );
 
-  return pipeThroughStream(new Uint8Array(compressedBuffer), new DecompressionStream("gzip"));
+  return pipeThroughStream(
+    new Uint8Array(compressedBuffer),
+    new DecompressionStream("gzip"),
+    options?.maxOutputBytes,
+  );
 }

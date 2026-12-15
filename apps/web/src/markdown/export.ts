@@ -1,7 +1,9 @@
+import type { Element, Root } from "hast";
 import { fromHtmlIsomorphic } from "hast-util-from-html-isomorphic";
 import { sanitize } from "hast-util-sanitize";
 import { toHtml } from "hast-util-to-html";
-import { markdownSanitizeSchema } from "./pipeline.js";
+import { visit } from "unist-util-visit";
+import { hardenExternalLinks, markdownSanitizeSchema } from "./pipeline.js";
 
 function escapeHtml(text: string): string {
   return text
@@ -14,7 +16,13 @@ function escapeHtml(text: string): string {
 
 function sanitizeHtmlBody(bodyHtml: string): string {
   const fragment = fromHtmlIsomorphic(bodyHtml, { fragment: true });
-  const safeTree = sanitize(fragment, markdownSanitizeSchema);
+  const safeTree = sanitize(fragment, markdownSanitizeSchema) as Root;
+  visit(safeTree, "element", (node: Element) => {
+    if (typeof node.properties?.id === "string" && node.properties.id.startsWith("user-content-user-content-")) {
+      node.properties.id = node.properties.id.slice("user-content-".length);
+    }
+  });
+  hardenExternalLinks(safeTree);
   return toHtml(safeTree);
 }
 
@@ -195,6 +203,7 @@ export function buildStandaloneHtmlDocument(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
   <title>${safeTitle}</title>
   <style>${STANDALONE_STYLES}</style>
 </head>

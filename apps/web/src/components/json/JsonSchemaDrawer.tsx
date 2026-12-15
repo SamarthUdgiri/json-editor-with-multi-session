@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 import type { WorkspaceDoc, WorkspaceDocumentMeta } from "../../collab/workspace-doc";
 import {
-  validateWithJsonSchema,
   type SchemaDiagnostic,
   type SchemaValidationResult,
 } from "../../json/json-schema";
+import { validateWithJsonSchemaAsync } from "../../json/json-schema-worker-client";
 
 export interface JsonSchemaDrawerProps {
   workspaceDoc: WorkspaceDoc;
   docId: string;
   sourceText: string;
   readOnly?: boolean;
+  validationResult?: SchemaValidationResult | null;
   onDiagnosticsChange?: (diagnostics: SchemaDiagnostic[]) => void;
   onSelectRange?: (from: number, to: number) => void;
 }
@@ -21,6 +22,7 @@ export function JsonSchemaDrawer({
   docId,
   sourceText,
   readOnly = false,
+  validationResult,
   onDiagnosticsChange,
   onSelectRange,
 }: JsonSchemaDrawerProps) {
@@ -34,7 +36,9 @@ export function JsonSchemaDrawer({
     const id = workspaceDoc.getSchemaDocId(docId);
     return id ? workspaceDoc.getDocumentText(id)?.toString() ?? "" : "";
   });
-  const [validation, setValidation] = useState<SchemaValidationResult | null>(null);
+  const [localValidation, setLocalValidation] = useState<SchemaValidationResult | null>(null);
+  const isControlled = validationResult !== undefined;
+  const validation = isControlled ? validationResult : localValidation;
 
   useEffect(() => {
     const refreshMeta = (): void => {
@@ -56,20 +60,31 @@ export function JsonSchemaDrawer({
   }, [workspaceDoc, docId]);
 
   useEffect(() => {
+    if (isControlled) {
+      return;
+    }
     if (!boundSchemaId) {
-      setValidation(null);
+      setLocalValidation(null);
       onDiagnosticsChange?.([]);
       return;
     }
 
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const res = validateWithJsonSchema(sourceText, schemaText);
-      setValidation(res);
-      onDiagnosticsChange?.(res.ok ? res.diagnostics : []);
+      void validateWithJsonSchemaAsync(sourceText, schemaText, {
+        signal: controller.signal,
+      }).then((res) => {
+        if (controller.signal.aborted) return;
+        setLocalValidation(res);
+        onDiagnosticsChange?.(res.ok ? res.diagnostics : []);
+      });
     }, 250);
 
-    return () => window.clearTimeout(timer);
-  }, [boundSchemaId, sourceText, schemaText, onDiagnosticsChange]);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [isControlled, boundSchemaId, sourceText, schemaText, onDiagnosticsChange]);
 
   const handleBindChange = (nextId: string): void => {
     if (readOnly) return;
@@ -79,13 +94,16 @@ export function JsonSchemaDrawer({
       ? workspaceDoc.getDocumentText(nextId)?.toString() ?? ""
       : "";
     setSchemaText(nextSchemaText);
-    if (!nextId) {
-      setValidation(null);
-      onDiagnosticsChange?.([]);
-    } else {
-      const res = validateWithJsonSchema(sourceText, nextSchemaText);
-      setValidation(res);
-      onDiagnosticsChange?.(res.ok ? res.diagnostics : []);
+    if (!isControlled) {
+      if (!nextId) {
+        setLocalValidation(null);
+        onDiagnosticsChange?.([]);
+      } else {
+        void validateWithJsonSchemaAsync(sourceText, nextSchemaText).then((res) => {
+          setLocalValidation(res);
+          onDiagnosticsChange?.(res.ok ? res.diagnostics : []);
+        });
+      }
     }
   };
 

@@ -13,6 +13,9 @@ describe("shared constants", () => {
     expect(LIMITS.CHECKPOINT_SOFT_BYTES).toBe(4 * 1024 * 1024);
     expect(LIMITS.HARD_CEILING_BYTES).toBe(5 * 1024 * 1024);
     expect(LIMITS.SNAPSHOT_TOTAL_BYTES).toBe(4 * 1024 * 1024);
+    expect(LIMITS.MAX_AWARENESS_BYTES).toBe(16 * 1024);
+    expect(LIMITS.MAX_AWARENESS_DECOMPRESSED_BYTES).toBe(64 * 1024);
+    expect(LIMITS.MAX_CLIENT_ID_LENGTH).toBe(128);
     expect(LIMITS.MAX_DOCUMENTS).toBe(25);
     expect(LIMITS.MAX_SNAPSHOTS).toBe(20);
     expect(LIMITS.INACTIVITY_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
