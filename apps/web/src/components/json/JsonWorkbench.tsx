@@ -26,9 +26,13 @@ import {
   sortJsonKeys,
 } from "../../json/json-ops";
 import {
-  validateWithJsonSchema,
   type SchemaDiagnostic,
+  type SchemaValidationResult,
 } from "../../json/json-schema";
+import {
+  createSchemaValidationClient,
+  type SchemaValidationClient,
+} from "../../json/json-schema-worker-client";
 import { CodeEditorPane } from "../CodeEditorPane";
 import { JsonCompareView } from "./JsonCompareView";
 import { JsonQueryDrawer } from "./JsonQueryDrawer";
@@ -91,11 +95,32 @@ export function JsonWorkbench({
   );
   const [toolbarNotice, setToolbarNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [schemaDiagnostics, setSchemaDiagnostics] = useState<SchemaDiagnostic[]>(
-    [],
+  const [boundSchemaId, setBoundSchemaId] = useState<string>(
+    () => workspaceDoc.getSchemaDocId(docId) ?? "",
+  );
+  const [schemaText, setSchemaText] = useState<string>(() => {
+    const id = workspaceDoc.getSchemaDocId(docId);
+    return id ? workspaceDoc.getDocumentText(id)?.toString() ?? "" : "";
+  });
+  const [schemaValidation, setSchemaValidation] =
+    useState<SchemaValidationResult | null>(null);
+
+  const schemaDiagnostics = useMemo<SchemaDiagnostic[]>(
+    () => (schemaValidation?.ok ? schemaValidation.diagnostics : []),
+    [schemaValidation],
   );
 
   const editorViewRef = useRef<EditorView | null>(null);
+  const schemaClientRef = useRef<SchemaValidationClient | null>(null);
+  if (!schemaClientRef.current) {
+    schemaClientRef.current = createSchemaValidationClient();
+  }
+
+  useEffect(() => {
+    return () => {
+      schemaClientRef.current?.dispose();
+    };
+  }, []);
 
   const currentDrawer =
     activeDrawer !== undefined ? activeDrawer : internalDrawer;
@@ -125,37 +150,68 @@ export function JsonWorkbench({
     };
   }, [ytext]);
 
-  // Keep docName and background schema validation synced with Y.Doc updates.
+  // Keep docName and boundSchemaId synced with Y.Doc metadata updates.
   useEffect(() => {
-    let timer: number | undefined;
-
-    const runValidation = (): void => {
-      const boundId = workspaceDoc.getSchemaDocId(docId);
-      if (!boundId) {
-        setSchemaDiagnostics([]);
-        return;
-      }
-      const schemaText = workspaceDoc.getDocumentText(boundId)?.toString() ?? "";
-      const res = validateWithJsonSchema(sourceText, schemaText);
-      setSchemaDiagnostics(res.ok ? res.diagnostics : []);
-    };
-
-    const handleDocUpdate = (): void => {
+    const syncMeta = (): void => {
       const meta = workspaceDoc.listDocuments().find((d) => d.id === docId);
       if (meta) {
         setDocName(meta.name);
       }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(runValidation, 250);
+      const nextBoundId = workspaceDoc.getSchemaDocId(docId) ?? "";
+      setBoundSchemaId((prev) => (prev === nextBoundId ? prev : nextBoundId));
     };
 
-    handleDocUpdate();
-    workspaceDoc.ydoc.on("afterTransaction", handleDocUpdate);
+    syncMeta();
+    workspaceDoc.ydoc.on("afterTransaction", syncMeta);
     return () => {
-      window.clearTimeout(timer);
-      workspaceDoc.ydoc.off("afterTransaction", handleDocUpdate);
+      workspaceDoc.ydoc.off("afterTransaction", syncMeta);
     };
-  }, [workspaceDoc, docId, sourceText]);
+  }, [workspaceDoc, docId]);
+
+  // Observe only the bound schema document's Y.Text when a schema is bound.
+  useEffect(() => {
+    if (!boundSchemaId) {
+      setSchemaText("");
+      return;
+    }
+    const schemaYText = workspaceDoc.getDocumentText(boundSchemaId);
+    if (!schemaYText) {
+      setSchemaText("");
+      return;
+    }
+    const syncSchema = (): void => {
+      setSchemaText(schemaYText.toString());
+    };
+    syncSchema();
+    schemaYText.observe(syncSchema);
+    return () => {
+      schemaYText.unobserve(syncSchema);
+    };
+  }, [workspaceDoc, boundSchemaId]);
+
+  // Single debounced schema validation (worker-offloaded with timeout & cancellation).
+  useEffect(() => {
+    if (!boundSchemaId) {
+      setSchemaValidation(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void schemaClientRef.current!.validate(sourceText, schemaText, {
+        signal: controller.signal,
+      }).then((res) => {
+        if (!controller.signal.aborted) {
+          setSchemaValidation(res);
+        }
+      });
+    }, 250);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [boundSchemaId, sourceText, schemaText]);
 
   const cmDiagnostics = useMemo<Diagnostic[]>(
     () =>
@@ -463,7 +519,7 @@ export function JsonWorkbench({
               docId={docId}
               sourceText={sourceText}
               readOnly={readOnly}
-              onDiagnosticsChange={setSchemaDiagnostics}
+              validationResult={schemaValidation}
               onSelectRange={handleSelectRange}
             />
           )}

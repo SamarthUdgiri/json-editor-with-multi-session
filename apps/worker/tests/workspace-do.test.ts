@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
-import { env, SELF, runDurableObjectAlarm, evictDurableObject } from "cloudflare:test";
+import { env, SELF, runDurableObjectAlarm, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   LIMITS,
@@ -208,7 +208,14 @@ describe("WorkspaceDO & Worker Router", () => {
         new Response(JSON.stringify({ success: false }), { status: 200 }),
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ success: true }), { status: 200 }),
+        new Response(
+          JSON.stringify({
+            success: true,
+            action: "create_workspace",
+            hostname: "json-editor.samarthudgiri.in",
+          }),
+          { status: 200 },
+        ),
       );
 
     const turnstileEnv = {
@@ -250,12 +257,320 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("returns 404 on uninitialized GET /api/workspaces/:id/ws", async () => {
+  it("returns 404 on uninitialized GET /api/workspaces/:id/ws without initializing SQLite tables or alarms", async () => {
     const missingId = makeWorkspaceId("ws_missing_01");
     const res = await SELF.fetch(`https://example.com/api/workspaces/${missingId}/ws`, {
       headers: { Upgrade: "websocket" },
     });
     expect(res.status).toBe(404);
+
+    const id = env.WORKSPACE_DO.idFromName(missingId);
+    const stub = env.WORKSPACE_DO.get(id);
+    const inspection = await runInDurableObject(stub, async (_instance, state) => {
+      const tables = state.storage.sql
+        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .toArray();
+      const alarm = await state.storage.getAlarm();
+      return { tables, alarm };
+    });
+    expect(inspection.tables).toEqual([]);
+    expect(inspection.alarm).toBeNull();
+  });
+
+  it("fails closed when TURNSTILE_SECRET_KEY and ALLOW_UNAUTH_CREATE are unset, and checks Turnstile hostname & remoteip", async () => {
+    const workerModule = await import("../src/index.js");
+    const wsId = makeWorkspaceId("ws_fail_closed");
+    const readTokenHash = await sha256Hex("r1");
+    const editTokenHash = await sha256Hex("e1");
+
+    const failClosedEnv = {
+      ...env,
+      TURNSTILE_SECRET_KEY: undefined,
+      ALLOW_UNAUTH_CREATE: undefined,
+    };
+    const closedRes = await workerModule.default.fetch(
+      new Request("https://example.com/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: wsId, readTokenHash, editTokenHash }),
+      }),
+      failClosedEnv,
+    );
+    expect(closedRes.status).toBe(503);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            action: "create_workspace",
+            hostname: "evil.example",
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            action: "create_workspace",
+            hostname: "json-editor.samarthudgiri.in",
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const turnstileEnv = {
+      ...env,
+      TURNSTILE_SECRET_KEY: "test-secret",
+    };
+
+    const wrongHostRes = await workerModule.default.fetch(
+      new Request("https://example.com/api/workspaces", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "203.0.113.10",
+        },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_host_bad_1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-wrong-host",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(wrongHostRes.status).toBe(403);
+    const firstCallInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(String(firstCallInit.body)).toContain("remoteip=203.0.113.10");
+    expect(firstCallInit.signal).toBeInstanceOf(AbortSignal);
+
+    const okRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_host_ok_01"),
+          readTokenHash,
+          editTokenHash,
+          "cf-turnstile-response": "tok-ok",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(okRes.status).toBe(201);
+    expect(okRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(okRes.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(okRes.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(okRes.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(okRes.headers.get("Content-Security-Policy")).not.toContain("'unsafe-eval'");
+
+    // Rejects wrong or missing action, missing hostname, non-JSON body, oversized token, and empty TURNSTILE_HOSTNAMES
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          action: "wrong_action",
+          hostname: "json-editor.samarthudgiri.in",
+        }),
+        { status: 200 },
+      ),
+    );
+    const badActionRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_bad_act_1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-bad-action",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(badActionRes.status).toBe(403);
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          action: "create_workspace",
+        }),
+        { status: 200 },
+      ),
+    );
+    const missingHostRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_no_host_1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-missing-host",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(missingHostRes.status).toBe(403);
+
+    fetchSpy.mockResolvedValueOnce(new Response("not-json", { status: 200 }));
+    const nonJsonRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_bad_json1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-non-json",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(nonJsonRes.status).toBe(403);
+
+    const callsBeforeSkipChecks = fetchSpy.mock.calls.length;
+    const oversizedTokenRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_big_tok_1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "x".repeat(2049),
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(oversizedTokenRes.status).toBe(403);
+    expect(fetchSpy.mock.calls.length).toBe(callsBeforeSkipChecks);
+
+    const emptyHostAllowlistRes = await workerModule.default.fetch(
+      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_empty_hl1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-empty-allowlist",
+        }),
+      }),
+      { ...turnstileEnv, TURNSTILE_HOSTNAMES: "" },
+    );
+    expect(emptyHostAllowlistRes.status).toBe(403);
+    expect(fetchSpy.mock.calls.length).toBe(callsBeforeSkipChecks);
+
+    // Turnstile network failure returns structured 403 JSON instead of throwing
+    fetchSpy.mockRejectedValueOnce(new Error("network down"));
+    const netErrRes = await workerModule.default.fetch(
+      new Request("https://example.com/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: makeWorkspaceId("ws_turn_err_1"),
+          readTokenHash,
+          editTokenHash,
+          turnstileToken: "tok-net-err",
+        }),
+      }),
+      turnstileEnv,
+    );
+    expect(netErrRes.status).toBe(403);
+
+    // Chunked streaming body without Content-Length exceeding 4096 bytes aborts with 413
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(3000).fill(97));
+        controller.enqueue(new Uint8Array(3000).fill(97));
+        controller.close();
+      },
+    });
+    const chunkedRes = await workerModule.default.fetch(
+      new Request("https://example.com/api/workspaces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: stream,
+      }),
+      env,
+    );
+    expect(chunkedRes.status).toBe(413);
+
+    // Asset CSP: main HTML keeps strict script-src 'self'; json-schema.worker asset permits 'unsafe-eval' for Ajv
+    const mockAssets = {
+      fetch: vi.fn(async () => new Response("console.log(1)", { status: 200 })),
+    } as unknown as Fetcher;
+    const assetsEnv = { ...env, ASSETS: mockAssets };
+    const htmlAssetRes = await workerModule.default.fetch(
+      new Request("https://example.com/"),
+      assetsEnv,
+    );
+    expect(htmlAssetRes.headers.get("Content-Security-Policy")).not.toContain("'unsafe-eval'");
+    const schemaWorkerRes = await workerModule.default.fetch(
+      new Request("https://example.com/assets/json-schema.worker-DZURiP09.js"),
+      assetsEnv,
+    );
+    expect(schemaWorkerRes.headers.get("Content-Security-Policy")).toContain("'unsafe-eval'");
+  });
+
+  it("caps POST /api/workspaces body size, auth clientId length, and 0x03 awareness size/rate", async () => {
+    const oversizedCreate = await SELF.fetch("https://example.com/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ padding: "x".repeat(5000) }),
+    });
+    expect(oversizedCreate.status).toBe(413);
+
+    const wsId = makeWorkspaceId("ws_bounds_01");
+    const { readToken, editToken } = await createWorkspaceViaApi(wsId);
+
+    // Reject clientId > 128 chars
+    const longClientWs = await connectWs(wsId);
+    longClientWs.sendJson({
+      type: "auth",
+      readToken,
+      clientId: "c".repeat(129),
+      sinceSeq: 0,
+    });
+    expect(await longClientWs.nextJson()).toMatchObject({
+      type: "error",
+      code: "UNAUTHORIZED",
+    });
+    expect((await longClientWs.waitForClose()).code).toBe(4001);
+
+    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-bounds", 0);
+    await editor.nextJson(); // sync_complete
+    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-bounds", 0);
+    await viewer.nextJson(); // sync_complete
+
+    // Oversized 0x03 awareness from Viewer is rejected with PAYLOAD_TOO_LARGE
+    viewer.sendBinary(encodeAwarenessFrame(new Uint8Array(LIMITS.MAX_AWARENESS_BYTES + 1)));
+    expect(await viewer.nextJson()).toMatchObject({
+      type: "error",
+      code: "PAYLOAD_TOO_LARGE",
+    });
+
+    // Rapid 0x03 awareness flood hits per-socket rate limit
+    let rateLimited = false;
+    for (let i = 0; i < 25; i++) {
+      viewer.sendBinary(encodeAwarenessFrame(new Uint8Array([i & 0xff])));
+    }
+    for (let i = 0; i < 25; i++) {
+      const msg = await viewer.nextJson();
+      if (msg.type === "error" && msg.code === "LIMIT_EXCEEDED") {
+        rateLimited = true;
+        break;
+      }
+    }
+    expect(rateLimited).toBe(true);
+
+    editor.close();
+    viewer.close();
   });
 
   it("enforces WS first-frame auth with constant-time token checks and Editor/Viewer roles", async () => {

@@ -87,6 +87,10 @@ export function FileSidebar({
   };
 
   const commitRename = (docId: string, currentName: string): void => {
+    if (readOnly) {
+      setRenamingId(null);
+      return;
+    }
     const trimmed = renameDraft.trim();
     if (trimmed && trimmed !== currentName) {
       onRenameDoc(docId, trimmed);
@@ -106,10 +110,23 @@ export function FileSidebar({
         setUploadError(`Limit of ${LIMITS.MAX_DOCUMENTS} documents reached.`);
         break;
       }
-      const text = await file.text();
-      const kind = inferKindFromFilename(file.name);
-      onCreateDoc(file.name, kind, text);
-      count += 1;
+      if (file.size > LIMITS.HARD_CEILING_BYTES) {
+        setUploadError(
+          `"${file.name}" exceeds the ${Math.round(LIMITS.HARD_CEILING_BYTES / (1024 * 1024))} MB document limit.`,
+        );
+        continue;
+      }
+      try {
+        const text = await file.text();
+        const kind = inferKindFromFilename(file.name);
+        onCreateDoc(file.name, kind, text);
+        count += 1;
+      } catch (err) {
+        setUploadError(
+          err instanceof Error ? err.message : `Failed to import "${file.name}".`,
+        );
+        break;
+      }
     }
   };
 

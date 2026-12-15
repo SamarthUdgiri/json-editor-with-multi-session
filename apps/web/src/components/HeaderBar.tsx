@@ -13,6 +13,7 @@ import {
   Sun,
 } from "lucide-react";
 import type { ConnectionStatus, StorageStats } from "../collab/sync-provider";
+import { sanitizeAwarenessColor, sanitizeAwarenessName } from "../collab/awareness-sanitize";
 import { StorageMeter } from "./StorageMeter";
 
 export interface CollaboratorInfo {
@@ -48,7 +49,8 @@ export interface HeaderBarProps {
   promoteError?: string | null;
 }
 
-function getInitials(name: string): string {
+function getInitials(name: unknown): string {
+  if (typeof name !== "string") return "?";
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
@@ -321,16 +323,20 @@ export function HeaderBar({
         <div ref={displayRef} className="relative flex items-center gap-1.5">
           {visibleCollaborators.length > 0 && (
             <div className="flex items-center -space-x-1.5" aria-label="Active collaborators">
-              {visibleCollaborators.map((collab) => (
-                <span
-                  key={collab.clientId}
-                  title={`${collab.name}${collab.isLocal ? " (You)" : ""}`}
-                  style={{ backgroundColor: collab.color }}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg-surface)] text-[10px] font-bold text-slate-950 shadow-sm"
-                >
-                  {getInitials(collab.name)}
-                </span>
-              ))}
+              {visibleCollaborators.map((collab) => {
+                const safeName = sanitizeAwarenessName(collab.name, "Collaborator");
+                const safeColor = sanitizeAwarenessColor(collab.color, "#38bdf8");
+                return (
+                  <span
+                    key={collab.clientId}
+                    title={`${safeName}${collab.isLocal ? " (You)" : ""}`}
+                    style={{ backgroundColor: safeColor }}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg-surface)] text-[10px] font-bold text-slate-950 shadow-sm"
+                  >
+                    {getInitials(safeName)}
+                  </span>
+                );
+              })}
               {overflowCount > 0 && (
                 <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--bg-surface)] bg-[var(--bg-elevated)] text-[10px] font-semibold text-[var(--text-secondary)]">
                   +{overflowCount}

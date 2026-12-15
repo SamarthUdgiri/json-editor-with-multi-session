@@ -104,6 +104,16 @@ describe("json-ops", () => {
     it("returns { ok: false } on invalid JSON", () => {
       expect(sortJsonKeys("{broken", "asc").ok).toBe(false);
     });
+
+    it("preserves literal __proto__ keys without prototype pollution", () => {
+      const input = '{"z":1,"__proto__":{"admin":true},"a":2}';
+      const res = sortJsonKeys(input, "asc", 2);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.text).toContain('"__proto__"');
+        expect(res.text).toContain('"admin": true');
+      }
+    });
   });
 
   describe("applyMinimalTextReplacement", () => {

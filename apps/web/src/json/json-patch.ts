@@ -7,6 +7,7 @@ import {
   type FormattingOptions,
   type Node,
   type ParseError,
+  type ParseErrorCode,
 } from "jsonc-parser";
 import * as Y from "yjs";
 
@@ -17,7 +18,10 @@ export interface SafeJsonTreeResult {
   value: unknown;
   parseErrors: ParseError[];
   valid: boolean;
+  error?: string;
 }
+
+export const MAX_JSON_DEPTH = 256;
 
 const STRICT_PARSE_OPTIONS = {
   disallowComments: true,
@@ -26,12 +30,72 @@ const STRICT_PARSE_OPTIONS = {
 } as const;
 
 /**
+ * Iterative O(N) nesting depth check so deeply nested payloads (e.g. thousands
+ * of `[` brackets) fail fast without triggering V8 call-stack overflow.
+ */
+export function exceedsMaxJsonDepth(source: string, maxDepth: number): boolean {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === 92 /* \ */) {
+        escaped = true;
+      } else if (ch === 34 /* " */) {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === 34 /* " */) {
+      inString = true;
+    } else if (ch === 123 /* { */ || ch === 91 /* [ */) {
+      depth += 1;
+      if (depth > maxDepth) {
+        return true;
+      }
+    } else if (ch === 125 /* } */ || ch === 93 /* ] */) {
+      if (depth > 0) {
+        depth -= 1;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
  * Fault-tolerantly parses JSON source into a jsonc-parser AST and JS value
- * without throwing on malformed input.
+ * without throwing on malformed or overly nested input.
  */
 export function parseJsonTreeSafe(source: string): SafeJsonTreeResult {
+  if (exceedsMaxJsonDepth(source, MAX_JSON_DEPTH)) {
+    return {
+      root: undefined,
+      value: undefined,
+      parseErrors: [{ error: 1 as ParseErrorCode, offset: 0, length: 0 }],
+      valid: false,
+      error: `JSON nesting depth exceeds maximum of ${MAX_JSON_DEPTH}`,
+    };
+  }
+
   const parseErrors: ParseError[] = [];
-  const root = parseTree(source, parseErrors, STRICT_PARSE_OPTIONS);
+  let root: Node | undefined;
+  try {
+    root = parseTree(source, parseErrors, STRICT_PARSE_OPTIONS);
+  } catch {
+    return {
+      root: undefined,
+      value: undefined,
+      parseErrors: [{ error: 1 as ParseErrorCode, offset: 0, length: 0 }],
+      valid: false,
+      error: "Failed to parse JSON syntax tree",
+    };
+  }
 
   if (parseErrors.length === 0 && root !== undefined) {
     try {
@@ -42,10 +106,22 @@ export function parseJsonTreeSafe(source: string): SafeJsonTreeResult {
     }
   }
 
+  let fallbackValue: unknown = undefined;
+  if (root !== undefined) {
+    try {
+      fallbackValue = getNodeValue(root);
+    } catch {
+      fallbackValue = undefined;
+    }
+  }
+
   return {
     root,
-    value: root !== undefined ? getNodeValue(root) : undefined,
-    parseErrors,
+    value: fallbackValue,
+    parseErrors:
+      parseErrors.length > 0
+        ? parseErrors
+        : [{ error: 1 as ParseErrorCode, offset: 0, length: 0 }],
     valid: false,
   };
 }

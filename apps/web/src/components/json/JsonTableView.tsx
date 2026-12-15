@@ -193,15 +193,16 @@ export function JsonTableView({
     let rows = activeSource.rows;
     if (needle) {
       rows = rows.filter((row) =>
-        activeSource.columns.some((col) =>
-          formatCellValue(row.cells[col]).toLowerCase().includes(needle),
-        ),
+        activeSource.columns.some((col) => {
+          const val = Object.hasOwn(row.cells, col) ? row.cells[col] : undefined;
+          return formatCellValue(val).toLowerCase().includes(needle);
+        }),
       );
     }
     if (sortCol) {
       rows = [...rows].sort((a, b) => {
-        const av = formatCellValue(a.cells[sortCol]);
-        const bv = formatCellValue(b.cells[sortCol]);
+        const av = formatCellValue(Object.hasOwn(a.cells, sortCol) ? a.cells[sortCol] : undefined);
+        const bv = formatCellValue(Object.hasOwn(b.cells, sortCol) ? b.cells[sortCol] : undefined);
         const an = Number(av);
         const bn = Number(bv);
         const cmp =
@@ -295,7 +296,7 @@ export function JsonTableView({
 
   const handleAddRow = (): void => {
     if (readOnly || activeSource.kind !== "object-array") return;
-    const blankRow: Record<string, unknown> = {};
+    const blankRow = Object.create(null) as Record<string, unknown>;
     for (const col of activeSource.columns) {
       blankRow[col] = "";
     }
@@ -397,7 +398,7 @@ export function JsonTableView({
                   {String(row.rowKey)}
                 </td>
                 {activeSource.columns.map((col) => {
-                  const cellVal = row.cells[col];
+                  const cellVal = Object.hasOwn(row.cells, col) ? row.cells[col] : undefined;
                   const isEditing =
                     editingCell?.rowKey === row.rowKey && editingCell?.col === col;
                   const canEditCell =
@@ -432,6 +433,7 @@ export function JsonTableView({
                           disabled={!canEditCell}
                           aria-label={`Edit cell row ${row.rowKey} column ${col}`}
                           onClick={() => {
+                            if (!canEditCell) return;
                             setEditingCell({ rowKey: row.rowKey, col });
                             setCellDraft(formatCellValue(cellVal));
                           }}
@@ -453,9 +455,10 @@ export function JsonTableView({
                       type="button"
                       disabled={readOnly}
                       aria-label={`Delete row ${row.rowKey}`}
-                      onClick={() =>
-                        deleteAtPath(ytext, [...activeSource.path, row.rowKey])
-                      }
+                      onClick={() => {
+                        if (readOnly) return;
+                        deleteAtPath(ytext, [...activeSource.path, row.rowKey]);
+                      }}
                       className="rounded p-1 text-[var(--text-muted)] hover:bg-red-500/20 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

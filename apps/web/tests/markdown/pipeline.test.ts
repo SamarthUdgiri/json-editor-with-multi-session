@@ -172,5 +172,26 @@ describe("buildStandaloneHtmlDocument", () => {
     expect(doc).toContain('<html lang="en" class="light">');
     expect(doc).toContain("<title>Light Notes</title>");
     expect(doc).toContain("<p>Hello</p>");
+    expect(doc).toContain('<meta name="referrer" content="no-referrer" />');
+  });
+
+  it("preserves external link rel/target hardening and avoids double user-content- IDs", async () => {
+    const { html } = await renderMarkdownToSafeHtml(
+      "# Heading\n\n[External](https://example.com/docs)",
+    );
+    const doc = buildStandaloneHtmlDocument("Export", html, "dark");
+
+    expect(doc).toContain('id="user-content-heading"');
+    expect(doc).not.toContain("user-content-user-content-");
+    expect(doc).toContain('target="_blank"');
+    expect(doc).toContain('rel="noopener noreferrer"');
+  });
+
+  it("strips disallowed inline CSS properties like position: fixed on span", async () => {
+    const { html } = await renderMarkdownToSafeHtml(
+      '<span style="position: fixed; color: red">hi</span>',
+    );
+    expect(html).not.toContain("position");
+    expect(html).not.toContain("fixed");
   });
 });

@@ -17,6 +17,7 @@ import {
 } from "@collab-ws/shared";
 import { decryptFrame, encryptFrame, type WorkspaceSecrets } from "../crypto/e2ee";
 import { EncryptedIdbStore } from "../storage/encrypted-idb";
+import { sanitizeAwarenessStates } from "./awareness-sanitize";
 import type { SnapshotPayload, WorkspaceDoc } from "./workspace-doc";
 
 export type ConnectionStatus = "local" | "connecting" | "synced" | "syncing" | "offline" | "error";
@@ -37,6 +38,7 @@ export interface SnapshotSummary {
 
 export interface SyncProviderEvents {
   status: (status: ConnectionStatus) => void;
+  role: (role: "editor" | "viewer") => void;
   storage: (stats: StorageStats) => void;
   peers: (peerCount: number) => void;
   "snapshots-changed": () => void;
@@ -57,6 +59,9 @@ const KEEPALIVE_INTERVAL_MS = 25_000;
 const COMPACT_JITTER_MAX_MS = 2000;
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
+const MAX_OUT_OF_ORDER_UPDATES = 500;
+const MAX_DECOMPRESSED_DOC_BYTES = 64 * 1024 * 1024;
+const MAX_DECOMPRESSED_SNAPSHOT_META_BYTES = 256 * 1024;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -129,6 +134,8 @@ export class E2EESyncProvider {
 
   private manuallyDisconnected = false;
   private fatalAuthError = false;
+  private fatalNotFoundError = false;
+  private effectiveRole: "editor" | "viewer";
   private listenersAttached = false;
   private connectSessionId = 0;
 
@@ -155,10 +162,22 @@ export class E2EESyncProvider {
     this.wsUrl = options.wsUrl ?? buildDefaultWsUrl(options.secrets.workspaceId);
     this.random = options.random ?? Math.random;
     this.clientId = crypto.randomUUID();
+    this.effectiveRole = options.secrets.role;
     this.awareness = new Awareness(this.workspaceDoc.ydoc);
 
+    // Attach state sanitizer before external consumers so remote awareness colors/names
+    // are always sanitized prior to HeaderBar or CodeMirror reading getStates().
+    this.awareness.on("change", this.handleAwarenessSanitize);
     this.workspaceDoc.ydoc.on("update", this.handleYDocUpdate);
     this.awareness.on("update", this.handleAwarenessUpdate);
+  }
+
+  private handleAwarenessSanitize = (): void => {
+    sanitizeAwarenessStates(this.awareness);
+  };
+
+  getRole(): "editor" | "viewer" {
+    return this.effectiveRole;
   }
 
   on<K extends keyof SyncProviderEvents>(event: K, listener: SyncProviderEvents[K]): void {
@@ -205,6 +224,7 @@ export class E2EESyncProvider {
 
     this.manuallyDisconnected = false;
     this.fatalAuthError = false;
+    this.fatalNotFoundError = false;
     this.clearReconnectTimer();
     this.attachLifecycleListeners();
     this.setStatus("connecting");
@@ -292,8 +312,11 @@ export class E2EESyncProvider {
       if (this.ws !== ws) return;
       this.ws = null;
       this.stopKeepalive();
+      this.clearBatchTimer();
       this.clearCompactionTimer();
       this.compactionInFlight = false;
+      this.inFlightOutboxCounts = [];
+      this.pendingBatch = [];
       this.rejectAllPendingRpcs(new Error(`WebSocket closed (${event.code})`));
 
       if (this.manuallyDisconnected) {
@@ -303,6 +326,13 @@ export class E2EESyncProvider {
       if (event.code === 4001 || this.fatalAuthError) {
         this.setStatus("error");
         this.rejectConnect(new Error("WebSocket authentication failed"));
+        return;
+      }
+
+      if (event.code === 4004 || this.fatalNotFoundError) {
+        this.setStatus("error");
+        void this.idbStore.clearWorkspace(this.secrets.workspaceId).catch(() => {});
+        this.rejectConnect(new Error("Workspace not found"));
         return;
       }
 
@@ -365,6 +395,7 @@ export class E2EESyncProvider {
   destroy(): void {
     this.disconnect();
     this.workspaceDoc.ydoc.off("update", this.handleYDocUpdate);
+    this.awareness.off("change", this.handleAwarenessSanitize);
     this.awareness.off("update", this.handleAwarenessUpdate);
     this.awareness.destroy();
   }
@@ -377,7 +408,7 @@ export class E2EESyncProvider {
 
     if (
       batch.length > 0 &&
-      this.secrets.role === "editor" &&
+      this.effectiveRole === "editor" &&
       this.isWsOpen() &&
       this.status === "synced"
     ) {
@@ -415,7 +446,7 @@ export class E2EESyncProvider {
 
   private handleYDocUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === REMOTE_ORIGIN) return;
-    if (this.secrets.role === "viewer") {
+    if (this.effectiveRole === "viewer") {
       // Viewers drop all outgoing mutations cleanly.
       return;
     }
@@ -506,16 +537,23 @@ export class E2EESyncProvider {
         this.secrets.workspaceId,
         "checkpoint",
         payload,
+        {
+          aadContext: `upToSeq:${upToSeq}`,
+          maxOutputBytes: MAX_DECOMPRESSED_DOC_BYTES,
+        },
       );
       Y.applyUpdate(this.workspaceDoc.ydoc, plain, REMOTE_ORIGIN);
+      const shouldPersistCheckpoint = upToSeq >= this.serverCheckpointSeq;
       this.serverCheckpointSeq = Math.max(this.serverCheckpointSeq, upToSeq);
       if (upToSeq > this.highestContiguousAppliedSeq) {
         this.highestContiguousAppliedSeq = upToSeq;
         this.pruneAndAdvanceContiguous();
       }
-      this.enqueueIdbWrite(() =>
-        this.idbStore.saveCheckpoint(this.secrets.workspaceId, this.secrets.aesKeyBytes, upToSeq, plain),
-      );
+      if (shouldPersistCheckpoint) {
+        this.enqueueIdbWrite(() =>
+          this.idbStore.saveCheckpoint(this.secrets.workspaceId, this.secrets.aesKeyBytes, upToSeq, plain),
+        );
+      }
       return;
     }
 
@@ -526,6 +564,9 @@ export class E2EESyncProvider {
         this.secrets.workspaceId,
         "update",
         payload,
+        {
+          maxOutputBytes: MAX_DECOMPRESSED_DOC_BYTES,
+        },
       );
 
       if (seq <= this.highestContiguousAppliedSeq) {
@@ -539,9 +580,14 @@ export class E2EESyncProvider {
         this.enqueueIdbWrite(() =>
           this.idbStore.markSynced(this.secrets.workspaceId, this.highestContiguousAppliedSeq, 0),
         );
-      } else {
-        // Buffer out-of-order updates so compaction never includes an unapplied tail past a gap.
+      } else if (this.outOfOrderUpdates.size < MAX_OUT_OF_ORDER_UPDATES || this.outOfOrderUpdates.has(seq)) {
+        // Buffer out-of-order updates (bounded) so compaction never includes an unapplied tail past a gap.
         this.outOfOrderUpdates.set(seq, plain);
+      } else {
+        this.emit("error", {
+          code: "LIMIT_EXCEEDED",
+          message: "Too many out-of-order updates buffered; resync recommended",
+        });
       }
       return;
     }
@@ -553,6 +599,9 @@ export class E2EESyncProvider {
         this.secrets.workspaceId,
         "awareness",
         payload,
+        {
+          maxOutputBytes: LIMITS.MAX_AWARENESS_DECOMPRESSED_BYTES,
+        },
       );
       applyAwarenessUpdate(this.awareness, plain, REMOTE_ORIGIN);
     }
@@ -590,6 +639,12 @@ export class E2EESyncProvider {
     switch (msg.type) {
       case "auth_ok": {
         this.reconnectAttempts = 0;
+        const authoritativeRole: "editor" | "viewer" =
+          msg.role === "editor" && Boolean(this.secrets.editToken) ? "editor" : "viewer";
+        if (authoritativeRole !== this.effectiveRole) {
+          this.effectiveRole = authoritativeRole;
+          this.emit("role", authoritativeRole);
+        }
         this.serverCheckpointSeq = msg.checkpointSeq;
         this.storageStats = {
           checkpointBytes: msg.checkpointBytes,
@@ -606,7 +661,7 @@ export class E2EESyncProvider {
         this.setStatus("synced");
         await this.flushOfflineOutboxOnSync(msg.lastSeq);
         if (
-          this.secrets.role === "editor" &&
+          this.effectiveRole === "editor" &&
           this.storageStats.deltaBytes >= LIMITS.COMPACT_DELTA_BYTES
         ) {
           this.scheduleCompaction();
@@ -640,7 +695,7 @@ export class E2EESyncProvider {
         this.emit("storage", this.getStorageStats());
 
         if (
-          this.secrets.role === "editor" &&
+          this.effectiveRole === "editor" &&
           (msg.deltaCount >= LIMITS.COMPACT_DELTA_COUNT ||
             msg.deltaBytes >= LIMITS.COMPACT_DELTA_BYTES)
         ) {
@@ -704,8 +759,15 @@ export class E2EESyncProvider {
             this.secrets.workspaceId,
             "snapshot",
             base64ToBytes(msg.bodyBase64),
+            {
+              aadContext: `body:${msg.id}`,
+              maxOutputBytes: MAX_DECOMPRESSED_DOC_BYTES,
+            },
           );
           const payload = JSON.parse(textDecoder.decode(plainBody)) as SnapshotPayload;
+          if (!payload || payload.id !== msg.id) {
+            throw new Error("Snapshot payload ID mismatch");
+          }
           waiter.resolve(payload);
         } catch (err) {
           waiter.reject(err instanceof Error ? err : new Error(String(err)));
@@ -715,11 +777,15 @@ export class E2EESyncProvider {
 
       case "error": {
         const message = msg.message ?? msg.code;
-        this.emit("error", { code: msg.code, message });
         if (msg.code === "UNAUTHORIZED") {
           this.fatalAuthError = true;
           this.setStatus("error");
+        } else if (msg.code === "NOT_FOUND" && this.status === "connecting") {
+          this.fatalNotFoundError = true;
+          this.setStatus("error");
+          void this.idbStore.clearWorkspace(this.secrets.workspaceId).catch(() => {});
         }
+        this.emit("error", { code: msg.code, message });
         this.compactionInFlight = false;
         this.rejectOldestSnapshotRpc(new Error(message));
         break;
@@ -728,12 +794,37 @@ export class E2EESyncProvider {
   }
 
   private async flushOfflineOutboxOnSync(serverLastSeq: number): Promise<void> {
-    if (this.secrets.role !== "editor" || !this.isWsOpen() || this.status !== "synced") {
+    if (this.effectiveRole !== "editor" || !this.isWsOpen() || this.status !== "synced") {
       return;
     }
 
     await this.idbWriteQueue;
     const record = await this.idbStore.load(this.secrets.workspaceId, this.secrets.aesKeyBytes);
+
+    // Scratchpad promotion: if local Y.Doc already has state before connecting to an empty DO,
+    // upload full state (which also includes any edits made while connecting/syncing).
+    if (
+      serverLastSeq === 0 &&
+      record.lastSyncedSeq === 0 &&
+      record.checkpoint === null &&
+      this.workspaceDoc.ydoc.store.clients.size > 0
+    ) {
+      const fullState = Y.encodeStateAsUpdate(this.workspaceDoc.ydoc);
+      const outboxCount = record.outbox.length;
+      await this.enqueueSend(async () => {
+        if (!this.isWsOpen() || this.status !== "synced") return;
+        const encrypted = await encryptFrame(
+          this.secrets.aesKeyBytes,
+          this.secrets.workspaceId,
+          "update",
+          fullState,
+        );
+        if (!this.isWsOpen() || this.status !== "synced") return;
+        this.inFlightOutboxCounts.push(outboxCount);
+        this.ws!.send(encodeClientUpdate(encrypted));
+      });
+      return;
+    }
 
     if (record.outbox.length > 0) {
       const merged =
@@ -751,34 +842,11 @@ export class E2EESyncProvider {
         this.inFlightOutboxCounts.push(count);
         this.ws!.send(encodeClientUpdate(encrypted));
       });
-      return;
-    }
-
-    // Scratchpad promotion: if local Y.Doc already has state before connecting to an empty DO.
-    if (
-      serverLastSeq === 0 &&
-      record.lastSyncedSeq === 0 &&
-      record.checkpoint === null &&
-      this.workspaceDoc.ydoc.store.clients.size > 0
-    ) {
-      const fullState = Y.encodeStateAsUpdate(this.workspaceDoc.ydoc);
-      await this.enqueueSend(async () => {
-        if (!this.isWsOpen() || this.status !== "synced") return;
-        const encrypted = await encryptFrame(
-          this.secrets.aesKeyBytes,
-          this.secrets.workspaceId,
-          "update",
-          fullState,
-        );
-        if (!this.isWsOpen() || this.status !== "synced") return;
-        this.inFlightOutboxCounts.push(0);
-        this.ws!.send(encodeClientUpdate(encrypted));
-      });
     }
   }
 
   private scheduleCompaction(): void {
-    if (this.secrets.role !== "editor") return;
+    if (this.effectiveRole !== "editor") return;
     if (this.compactionTimer !== null || this.compactionInFlight) return;
 
     const jitterMs = Math.floor(this.random() * (COMPACT_JITTER_MAX_MS + 1));
@@ -789,7 +857,7 @@ export class E2EESyncProvider {
   }
 
   private async runCompaction(): Promise<void> {
-    if (this.secrets.role !== "editor" || !this.isWsOpen() || this.status !== "synced") {
+    if (this.effectiveRole !== "editor" || !this.isWsOpen() || this.status !== "synced") {
       return;
     }
 
@@ -806,6 +874,7 @@ export class E2EESyncProvider {
         this.secrets.workspaceId,
         "checkpoint",
         fullState,
+        { aadContext: `upToSeq:${upToSeq}` },
       );
       if (!this.isWsOpen() || this.status !== "synced") {
         this.compactionInFlight = false;
@@ -823,7 +892,7 @@ export class E2EESyncProvider {
 
   /** Creates and uploads an encrypted Snapshot (Editors only). */
   async createSnapshot(label: string, authorName: string): Promise<void> {
-    if (this.secrets.role !== "editor") {
+    if (this.effectiveRole !== "editor") {
       throw new Error("Viewers cannot create snapshots (read-only)");
     }
     this.assertConnectedForRpc();
@@ -831,6 +900,7 @@ export class E2EESyncProvider {
     const payload = this.workspaceDoc.exportSnapshot(label, authorName);
     const metaBytes = textEncoder.encode(
       JSON.stringify({
+        id: payload.id,
         label: payload.label,
         authorName: payload.authorName,
         createdAt: payload.createdAt,
@@ -839,8 +909,12 @@ export class E2EESyncProvider {
     const bodyBytes = textEncoder.encode(JSON.stringify(payload));
 
     const [encMeta, encBody] = await Promise.all([
-      encryptFrame(this.secrets.aesKeyBytes, this.secrets.workspaceId, "snapshot", metaBytes),
-      encryptFrame(this.secrets.aesKeyBytes, this.secrets.workspaceId, "snapshot", bodyBytes),
+      encryptFrame(this.secrets.aesKeyBytes, this.secrets.workspaceId, "snapshot", metaBytes, {
+        aadContext: `meta:${payload.id}`,
+      }),
+      encryptFrame(this.secrets.aesKeyBytes, this.secrets.workspaceId, "snapshot", bodyBytes, {
+        aadContext: `body:${payload.id}`,
+      }),
     ]);
 
     this.assertConnectedForRpc();
@@ -874,7 +948,7 @@ export class E2EESyncProvider {
 
   /** Deletes a Snapshot by ID (Editors only). */
   async deleteSnapshot(id: string): Promise<void> {
-    if (this.secrets.role !== "editor") {
+    if (this.effectiveRole !== "editor") {
       throw new Error("Viewers cannot delete snapshots (read-only)");
     }
     this.assertConnectedForRpc();
@@ -893,12 +967,20 @@ export class E2EESyncProvider {
         this.secrets.workspaceId,
         "snapshot",
         base64ToBytes(item.metaBase64),
+        {
+          aadContext: `meta:${item.id}`,
+          maxOutputBytes: MAX_DECOMPRESSED_SNAPSHOT_META_BYTES,
+        },
       );
       const parsed = JSON.parse(textDecoder.decode(plainMeta)) as {
+        id?: string;
         label?: string;
         authorName?: string;
         createdAt?: number;
       };
+      if (parsed.id !== item.id) {
+        throw new Error("Snapshot metadata ID mismatch");
+      }
       out.push({
         id: item.id,
         label: parsed.label ?? "Snapshot",
@@ -996,7 +1078,12 @@ export class E2EESyncProvider {
   }
 
   private scheduleReconnect(): void {
-    if (this.manuallyDisconnected || this.fatalAuthError || this.reconnectTimer !== null) {
+    if (
+      this.manuallyDisconnected ||
+      this.fatalAuthError ||
+      this.fatalNotFoundError ||
+      this.reconnectTimer !== null
+    ) {
       return;
     }
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** this.reconnectAttempts);

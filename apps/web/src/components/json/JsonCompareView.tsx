@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { WorkspaceDoc, WorkspaceDocumentMeta } from "../../collab/workspace-doc";
 import {
   applyDiffEntryToTarget,
   compareJsonDocuments,
+  type CompareJsonResult,
   type DiffEntry,
 } from "../../json/json-diff";
+import {
+  createJsonDiffClient,
+  type JsonDiffClient,
+} from "../../json/json-diff-worker-client";
 import type { JsonPath } from "../../json/json-patch";
 
 export interface JsonCompareViewProps {
@@ -52,6 +57,21 @@ export function JsonCompareView({
   const [rightDocText, setRightDocText] = useState<string>("");
   const [ignoreKeyOrder, setIgnoreKeyOrder] = useState<boolean>(true);
   const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [comparison, setComparison] = useState<CompareJsonResult>({
+    ok: true,
+    entries: [],
+    delta: undefined,
+  });
+  const diffClientRef = useRef<JsonDiffClient | null>(null);
+  if (!diffClientRef.current) {
+    diffClientRef.current = createJsonDiffClient();
+  }
+
+  useEffect(() => {
+    return () => {
+      diffClientRef.current?.dispose();
+    };
+  }, []);
 
   useEffect(() => {
     const syncTexts = (): void => {
@@ -81,12 +101,35 @@ export function JsonCompareView({
   const rightText =
     targetSelection === PASTE_MODE_VALUE ? pastedJson : rightDocText;
 
-  const comparison = useMemo(
-    () => compareJsonDocuments(leftText, rightText, { ignoreKeyOrder }),
-    [leftText, rightText, ignoreKeyOrder],
+  const hasWebWorker = typeof Worker !== "undefined";
+  const syncComparison = useMemo<CompareJsonResult | null>(
+    () =>
+      hasWebWorker
+        ? null
+        : compareJsonDocuments(leftText, rightText, { ignoreKeyOrder }),
+    [hasWebWorker, leftText, rightText, ignoreKeyOrder],
   );
 
-  const entries = comparison.ok ? comparison.entries : [];
+  useEffect(() => {
+    if (!hasWebWorker) {
+      return;
+    }
+    const controller = new AbortController();
+    void diffClientRef.current!.compare(leftText, rightText, {
+      ignoreKeyOrder,
+      signal: controller.signal,
+    }).then((res) => {
+      if (!controller.signal.aborted) {
+        setComparison(res);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [hasWebWorker, leftText, rightText, ignoreKeyOrder]);
+
+  const activeComparison = syncComparison ?? comparison;
+  const entries = activeComparison.ok ? activeComparison.entries : [];
   const safeActiveIndex =
     entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
 
@@ -196,9 +239,9 @@ export function JsonCompareView({
       )}
 
       <div className="min-h-0 flex-1 overflow-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2">
-        {!comparison.ok ? (
+        {!activeComparison.ok ? (
           <div role="status" className="p-2 text-amber-300">
-            Cannot compare: {comparison.error}
+            Cannot compare: {activeComparison.error}
           </div>
         ) : entries.length === 0 ? (
           <div className="p-2 text-emerald-300">

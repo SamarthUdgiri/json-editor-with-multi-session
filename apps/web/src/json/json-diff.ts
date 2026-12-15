@@ -1,8 +1,10 @@
 import * as jsondiffpatch from "jsondiffpatch";
 import * as Y from "yjs";
 import {
+  MAX_JSON_DEPTH,
   deleteAtPath,
   editValueAtPath,
+  exceedsMaxJsonDepth,
   insertAtPath,
   type JsonPath,
 } from "./json-patch";
@@ -15,8 +17,11 @@ export interface DiffEntry {
   rightValue: unknown;
 }
 
+export const MAX_LCS_ARRAY_LENGTH = 500;
+export const MAX_DIFF_ENTRIES = 5000;
+
 export type CompareJsonResult =
-  | { ok: true; entries: DiffEntry[]; delta: unknown }
+  | { ok: true; entries: DiffEntry[]; delta: unknown; truncated?: boolean }
   | { ok: false; error: string };
 
 const diffPatcher = jsondiffpatch.create({
@@ -40,9 +45,13 @@ function collectDiffEntries(
   right: unknown,
   path: JsonPath,
   entries: DiffEntry[],
-): void {
+  maxEntries: number,
+): boolean {
+  if (entries.length >= maxEntries) {
+    return true;
+  }
   if (delta === undefined) {
-    return;
+    return false;
   }
 
   // Leaf delta tuple: [newValue] | [oldValue, newValue] | [oldValue, 0, 0]
@@ -72,11 +81,11 @@ function collectDiffEntries(
         rightValue: undefined,
       });
     }
-    return;
+    return entries.length >= maxEntries;
   }
 
   if (!isPlainObject(delta)) {
-    return;
+    return false;
   }
 
   // Array delta (`_t: "a"`): emit modifications, then removals (descending index), then additions (ascending index)
@@ -109,7 +118,9 @@ function collectDiffEntries(
     // 1. Nested object/array modifications at matching indices
     nestedKeys.sort((a, b) => a - b);
     for (const idx of nestedKeys) {
-      collectDiffEntries(delta[String(idx)], leftArr[idx], rightArr[idx], [...path, idx], entries);
+      if (collectDiffEntries(delta[String(idx)], leftArr[idx], rightArr[idx], [...path, idx], entries, maxEntries)) {
+        return true;
+      }
     }
 
     // 2. Same-index remove + add collapses cleanly into a single "modified" entry
@@ -121,6 +132,7 @@ function collectDiffEntries(
     }
     replacedIndices.sort((a, b) => a - b);
     for (const idx of replacedIndices) {
+      if (entries.length >= maxEntries) return true;
       const itemPath = [...path, idx];
       entries.push({
         id: formatEntryId(itemPath, "modified"),
@@ -136,6 +148,7 @@ function collectDiffEntries(
     // 3. Pure removals in descending index order so sequential apply stays index-safe
     const removedIndices = [...removedMap.keys()].sort((a, b) => b - a);
     for (const idx of removedIndices) {
+      if (entries.length >= maxEntries) return true;
       const itemPath = [...path, idx];
       entries.push({
         id: formatEntryId(itemPath, "removed"),
@@ -149,6 +162,7 @@ function collectDiffEntries(
     // 4. Pure additions in ascending index order
     const addedIndices = [...addedMap.keys()].sort((a, b) => a - b);
     for (const idx of addedIndices) {
+      if (entries.length >= maxEntries) return true;
       const itemPath = [...path, idx];
       entries.push({
         id: formatEntryId(itemPath, "added"),
@@ -158,15 +172,135 @@ function collectDiffEntries(
         rightValue: addedMap.get(idx),
       });
     }
-    return;
+    return entries.length >= maxEntries;
   }
 
   // Plain object delta
   const leftObj = isPlainObject(left) ? left : {};
   const rightObj = isPlainObject(right) ? right : {};
   for (const [key, subDelta] of Object.entries(delta)) {
-    collectDiffEntries(subDelta, leftObj[key], rightObj[key], [...path, key], entries);
+    const leftVal = Object.hasOwn(leftObj, key) ? leftObj[key] : undefined;
+    const rightVal = Object.hasOwn(rightObj, key) ? rightObj[key] : undefined;
+    if (collectDiffEntries(subDelta, leftVal, rightVal, [...path, key], entries, maxEntries)) {
+      return true;
+    }
   }
+  return false;
+}
+
+function hasLargeArray(root: unknown, maxLen: number): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const curr = stack.pop();
+    if (Array.isArray(curr)) {
+      if (curr.length > maxLen) {
+        return true;
+      }
+      for (let i = 0; i < curr.length; i++) {
+        const item = curr[i];
+        if (item !== null && typeof item === "object") {
+          stack.push(item);
+        }
+      }
+    } else if (isPlainObject(curr)) {
+      for (const val of Object.values(curr)) {
+        if (val !== null && typeof val === "object") {
+          stack.push(val);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function diffValuesLinear(
+  left: unknown,
+  right: unknown,
+  path: JsonPath,
+  entries: DiffEntry[],
+  maxEntries: number,
+): boolean {
+  if (entries.length >= maxEntries) {
+    return true;
+  }
+  if (Object.is(left, right)) {
+    return false;
+  }
+
+  if (Array.isArray(left) && Array.isArray(right)) {
+    const minLen = Math.min(left.length, right.length);
+    for (let i = 0; i < minLen; i++) {
+      if (diffValuesLinear(left[i], right[i], [...path, i], entries, maxEntries)) {
+        return true;
+      }
+    }
+    for (let i = left.length - 1; i >= minLen; i--) {
+      if (entries.length >= maxEntries) return true;
+      const itemPath = [...path, i];
+      entries.push({
+        id: formatEntryId(itemPath, "removed"),
+        path: itemPath,
+        kind: "removed",
+        leftValue: left[i],
+        rightValue: undefined,
+      });
+    }
+    for (let i = minLen; i < right.length; i++) {
+      if (entries.length >= maxEntries) return true;
+      const itemPath = [...path, i];
+      entries.push({
+        id: formatEntryId(itemPath, "added"),
+        path: itemPath,
+        kind: "added",
+        leftValue: undefined,
+        rightValue: right[i],
+      });
+    }
+    return false;
+  }
+
+  if (isPlainObject(left) && isPlainObject(right)) {
+    for (const key of Object.keys(left)) {
+      if (entries.length >= maxEntries) return true;
+      if (Object.hasOwn(right, key)) {
+        if (diffValuesLinear(left[key], right[key], [...path, key], entries, maxEntries)) {
+          return true;
+        }
+      } else {
+        const propPath = [...path, key];
+        entries.push({
+          id: formatEntryId(propPath, "removed"),
+          path: propPath,
+          kind: "removed",
+          leftValue: left[key],
+          rightValue: undefined,
+        });
+      }
+    }
+    for (const key of Object.keys(right)) {
+      if (entries.length >= maxEntries) return true;
+      if (!Object.hasOwn(left, key)) {
+        const propPath = [...path, key];
+        entries.push({
+          id: formatEntryId(propPath, "added"),
+          path: propPath,
+          kind: "added",
+          leftValue: undefined,
+          rightValue: right[key],
+        });
+      }
+    }
+    return false;
+  }
+
+  entries.push({
+    id: formatEntryId(path, "modified"),
+    path,
+    kind: "modified",
+    leftValue: left,
+    rightValue: right,
+  });
+  return entries.length >= maxEntries;
 }
 
 function collectKeyOrderDifferences(
@@ -226,6 +360,16 @@ export function compareJsonDocuments(
   rightJson: string,
   options?: { ignoreKeyOrder?: boolean },
 ): CompareJsonResult {
+  if (
+    exceedsMaxJsonDepth(leftJson, MAX_JSON_DEPTH) ||
+    exceedsMaxJsonDepth(rightJson, MAX_JSON_DEPTH)
+  ) {
+    return {
+      ok: false,
+      error: `JSON nesting depth exceeds maximum of ${MAX_JSON_DEPTH}`,
+    };
+  }
+
   let leftValue: unknown;
   let rightValue: unknown;
   try {
@@ -238,16 +382,47 @@ export function compareJsonDocuments(
     };
   }
 
-  const delta = diffPatcher.diff(leftValue, rightValue);
-  const entries: DiffEntry[] = [];
-  collectDiffEntries(delta, leftValue, rightValue, [], entries);
+  try {
+    if (hasLargeArray(leftValue, MAX_LCS_ARRAY_LENGTH) || hasLargeArray(rightValue, MAX_LCS_ARRAY_LENGTH)) {
+      const entries: DiffEntry[] = [];
+      const truncated = diffValuesLinear(leftValue, rightValue, [], entries, MAX_DIFF_ENTRIES);
+      if (options?.ignoreKeyOrder === false && !truncated) {
+        const seenIds = new Set(entries.map((e) => e.id));
+        collectKeyOrderDifferences(leftValue, rightValue, [], entries, seenIds);
+      }
+      const overCap = truncated || entries.length > MAX_DIFF_ENTRIES;
+      return {
+        ok: true,
+        entries: entries.length > MAX_DIFF_ENTRIES ? entries.slice(0, MAX_DIFF_ENTRIES) : entries,
+        delta: undefined,
+        ...(overCap ? { truncated: true } : {}),
+      };
+    }
 
-  if (options?.ignoreKeyOrder === false) {
-    const seenIds = new Set(entries.map((e) => e.id));
-    collectKeyOrderDifferences(leftValue, rightValue, [], entries, seenIds);
+    const delta = diffPatcher.diff(leftValue, rightValue);
+    const entries: DiffEntry[] = [];
+    let truncated = collectDiffEntries(delta, leftValue, rightValue, [], entries, MAX_DIFF_ENTRIES);
+
+    if (options?.ignoreKeyOrder === false && !truncated) {
+      const seenIds = new Set(entries.map((e) => e.id));
+      collectKeyOrderDifferences(leftValue, rightValue, [], entries, seenIds);
+      if (entries.length > MAX_DIFF_ENTRIES) {
+        truncated = true;
+      }
+    }
+
+    return {
+      ok: true,
+      entries: entries.length > MAX_DIFF_ENTRIES ? entries.slice(0, MAX_DIFF_ENTRIES) : entries,
+      delta,
+      ...(truncated ? { truncated: true } : {}),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
-
-  return { ok: true, entries, delta };
 }
 
 /**

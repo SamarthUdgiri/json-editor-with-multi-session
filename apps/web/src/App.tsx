@@ -17,6 +17,12 @@ import {
   type ConnectionStatus,
   type StorageStats,
 } from "./collab/sync-provider";
+import {
+  AWARENESS_FALLBACK_COLORS,
+  sanitizeAwarenessColor,
+  sanitizeAwarenessName,
+} from "./collab/awareness-sanitize";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { JsonWorkbench, type JsonDrawerTab } from "./components/json/JsonWorkbench";
 import { MarkdownWorkbench } from "./components/markdown/MarkdownWorkbench";
 import { HeaderBar, type CollaboratorInfo } from "./components/HeaderBar";
@@ -28,19 +34,66 @@ import {
   type CommandPaletteAction,
 } from "./components/CommandPalette";
 
+export const DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAGxOQWS5vvSPbjF3";
+export const TURNSTILE_ACTION = "create_workspace";
+
 const THEME_STORAGE_KEY = "collab-ws:theme";
 const DISPLAY_NAME_STORAGE_KEY = "collab-ws:displayName";
 const USER_COLOR_STORAGE_KEY = "collab-ws:userColor";
 
-const COLLAB_COLORS = [
-  "#38bdf8",
-  "#34d399",
-  "#fbbf24",
-  "#f472b6",
-  "#a78bfa",
-  "#fb7185",
-  "#2dd4bf",
-];
+const COLLAB_COLORS = AWARENESS_FALLBACK_COLORS;
+
+interface TurnstileApi {
+  render: (
+    container: HTMLElement | string,
+    options: {
+      sitekey: string;
+      action?: string;
+      callback: (token: string) => void;
+      "error-callback"?: () => void;
+      "expired-callback"?: () => void;
+    },
+  ) => string;
+  reset?: (widgetId?: string) => void;
+  remove?: (widgetId: string) => void;
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+let turnstileScriptPromise: Promise<TurnstileApi> | null = null;
+
+function loadTurnstileApi(): Promise<TurnstileApi> {
+  if (typeof window !== "undefined" && window.turnstile) {
+    return Promise.resolve(window.turnstile);
+  }
+  if (turnstileScriptPromise) {
+    return turnstileScriptPromise;
+  }
+  turnstileScriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.turnstile) {
+        resolve(window.turnstile);
+      } else {
+        turnstileScriptPromise = null;
+        reject(new Error("Turnstile script loaded without window.turnstile"));
+      }
+    };
+    script.onerror = () => {
+      turnstileScriptPromise = null;
+      reject(new Error("Failed to load Cloudflare Turnstile challenge"));
+    };
+    document.head.appendChild(script);
+  });
+  return turnstileScriptPromise;
+}
 
 function readStoredTheme(): "dark" | "light" {
   try {
@@ -54,7 +107,7 @@ function readStoredTheme(): "dark" | "light" {
 function readStoredDisplayName(): string {
   try {
     const val = window.localStorage.getItem(DISPLAY_NAME_STORAGE_KEY);
-    return val && val.trim().length > 0 ? val.trim() : "Collaborator";
+    return sanitizeAwarenessName(val, "Collaborator");
   } catch {
     return "Collaborator";
   }
@@ -63,7 +116,9 @@ function readStoredDisplayName(): string {
 function readOrCreateUserColor(): string {
   try {
     const existing = window.localStorage.getItem(USER_COLOR_STORAGE_KEY);
-    if (existing) return existing;
+    if (existing) {
+      return sanitizeAwarenessColor(existing, COLLAB_COLORS[0]);
+    }
     const picked = COLLAB_COLORS[Math.floor(Math.random() * COLLAB_COLORS.length)];
     window.localStorage.setItem(USER_COLOR_STORAGE_KEY, picked);
     return picked;
@@ -78,9 +133,15 @@ function isWorkspaceRoute(pathname: string): boolean {
 
 export interface AppProps {
   wsFactory?: (url: string) => WebSocket;
+  turnstileSiteKey?: string;
 }
 
-export function App({ wsFactory }: AppProps = {}) {
+export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
+  const effectiveTurnstileSiteKey =
+    turnstileSiteKey !== undefined
+      ? turnstileSiteKey
+      : ((import.meta as unknown as { env?: { VITE_TURNSTILE_SITE_KEY?: string } }).env
+          ?.VITE_TURNSTILE_SITE_KEY ?? DEFAULT_TURNSTILE_SITE_KEY);
   const [isInitialWorkspacePath] = useState<boolean>(() => {
     const initialPathname =
       typeof window !== "undefined" ? window.location.pathname : "/";
@@ -111,8 +172,15 @@ export function App({ wsFactory }: AppProps = {}) {
     snapshotBytes: 0,
   });
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [authoritativeRole, setAuthoritativeRole] = useState<"editor" | "viewer" | null>(null);
   const [isPromoting, setIsPromoting] = useState(false);
+  const isPromotingRef = useRef(false);
   const [promoteError, setPromoteError] = useState<string | null>(null);
+  const [turnstileOpen, setTurnstileOpen] = useState(false);
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileApiRef = useRef<TurnstileApi | undefined>(undefined);
+  const turnstileWidgetIdRef = useRef<string | undefined>(undefined);
 
   const [documents, setDocuments] = useState<WorkspaceDocumentMeta[]>(() =>
     workspaceDoc.listDocuments(),
@@ -216,12 +284,20 @@ export function App({ wsFactory }: AppProps = {}) {
       sync.on("status", (status) => {
         if (isMounted()) setConnectionStatus(status);
       });
+      sync.on("role", (nextRole) => {
+        if (isMounted()) setAuthoritativeRole(nextRole);
+      });
       sync.on("storage", (stats) => {
         if (isMounted()) setStorageStats(stats);
       });
       sync.on("error", (err) => {
-        if (isMounted() && err.code === "UNAUTHORIZED") {
+        if (!isMounted()) return;
+        if (err.code === "UNAUTHORIZED") {
           setUrlError("Unauthorized: invalid workspace key or token in URL fragment.");
+        } else if (err.code === "NOT_FOUND" && sync.getStatus() === "error") {
+          setUrlError("Workspace not found or expired (30-day inactivity limit).");
+        } else if (err.message) {
+          setSyncError(err.message);
         }
       });
 
@@ -230,11 +306,12 @@ export function App({ wsFactory }: AppProps = {}) {
         const states = sync.awareness.getStates();
         const list: CollaboratorInfo[] = [];
         states.forEach((state, clientId) => {
-          const user = state?.user as { name?: string; color?: string } | undefined;
+          const rawUser = state?.user as { name?: unknown; color?: unknown } | undefined;
+          const fallbackColor = COLLAB_COLORS[Math.abs(clientId) % COLLAB_COLORS.length];
           list.push({
             clientId,
-            name: user?.name || "Collaborator",
-            color: user?.color || COLLAB_COLORS[clientId % COLLAB_COLORS.length],
+            name: sanitizeAwarenessName(rawUser?.name, "Collaborator"),
+            color: sanitizeAwarenessColor(rawUser?.color, fallbackColor),
             isLocal: clientId === sync.awareness.clientID,
           });
         });
@@ -335,49 +412,132 @@ export function App({ wsFactory }: AppProps = {}) {
   }, []);
 
   const role: "editor" | "viewer" =
-    mode === "scratchpad" ? "editor" : (secrets?.role ?? "viewer");
+    mode === "scratchpad"
+      ? "editor"
+      : (authoritativeRole ?? secrets?.role ?? "viewer");
   const readOnly = role === "viewer";
+
+  const submitPromoteToLive = useCallback(
+    async (turnstileToken?: string): Promise<boolean> => {
+      if (mode !== "scratchpad" || isPromotingRef.current) return false;
+      isPromotingRef.current = true;
+      setIsPromoting(true);
+      setPromoteError(null);
+      try {
+        const nextSecrets = await generateWorkspaceSecrets();
+        const response = await fetch("/api/workspaces", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            workspaceId: nextSecrets.workspaceId,
+            readTokenHash: nextSecrets.readTokenHash,
+            editTokenHash: nextSecrets.editTokenHash,
+            ...(turnstileToken !== undefined
+              ? {
+                  turnstileToken,
+                  "cf-turnstile-response": turnstileToken,
+                }
+              : {}),
+          }),
+        });
+        if (!response.ok) {
+          const errPayload = (await response.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(
+            errPayload?.error || `Failed to create workspace (${response.status})`,
+          );
+        }
+
+        const livePath = `/w/${nextSecrets.workspaceId}#k=${nextSecrets.aesKeyBase64Url}&e=${nextSecrets.editToken}`;
+        window.history.replaceState(null, "", livePath);
+
+        setSecrets(nextSecrets);
+        setAuthoritativeRole(nextSecrets.role);
+        setMode("live");
+        setConnectionStatus("connecting");
+        attachProvider(nextSecrets, () => mountedRef.current);
+        setTurnstileOpen(false);
+        setShareOpen(true);
+        return true;
+      } catch (err) {
+        setPromoteError(
+          err instanceof Error ? err.message : "Failed to create live workspace",
+        );
+        if (turnstileWidgetIdRef.current !== undefined) {
+          turnstileApiRef.current?.reset?.(turnstileWidgetIdRef.current);
+        }
+        return false;
+      } finally {
+        isPromotingRef.current = false;
+        setIsPromoting(false);
+      }
+    },
+    [mode, attachProvider],
+  );
 
   const handlePromoteToLive = useCallback(async () => {
     if (mode !== "scratchpad" || isPromoting) return;
-    setIsPromoting(true);
-    setPromoteError(null);
-    try {
-      const nextSecrets = await generateWorkspaceSecrets();
-      const response = await fetch("/api/workspaces", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspaceId: nextSecrets.workspaceId,
-          readTokenHash: nextSecrets.readTokenHash,
-          editTokenHash: nextSecrets.editTokenHash,
-        }),
-      });
-      if (!response.ok) {
-        const errPayload = (await response.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(
-          errPayload?.error || `Failed to create workspace (${response.status})`,
-        );
-      }
-
-      const livePath = `/w/${nextSecrets.workspaceId}#k=${nextSecrets.aesKeyBase64Url}&e=${nextSecrets.editToken}`;
-      window.history.replaceState(null, "", livePath);
-
-      setSecrets(nextSecrets);
-      setMode("live");
-      setConnectionStatus("connecting");
-      attachProvider(nextSecrets, () => mountedRef.current);
-      setShareOpen(true);
-    } catch (err) {
-      setPromoteError(
-        err instanceof Error ? err.message : "Failed to create live workspace",
-      );
-    } finally {
-      setIsPromoting(false);
+    if (effectiveTurnstileSiteKey) {
+      setPromoteError(null);
+      setTurnstileOpen(true);
+      return;
     }
-  }, [mode, isPromoting, attachProvider]);
+    await submitPromoteToLive();
+  }, [mode, isPromoting, effectiveTurnstileSiteKey, submitPromoteToLive]);
+
+  useEffect(() => {
+    if (!turnstileOpen || !effectiveTurnstileSiteKey) return;
+    let cancelled = false;
+    let widgetId: string | undefined;
+    let apiRef: TurnstileApi | undefined;
+
+    void loadTurnstileApi()
+      .then((api) => {
+        if (cancelled || !turnstileContainerRef.current) return;
+        apiRef = api;
+        turnstileApiRef.current = api;
+        widgetId = api.render(turnstileContainerRef.current, {
+          sitekey: effectiveTurnstileSiteKey,
+          action: TURNSTILE_ACTION,
+          callback: (token: string) => {
+            if (cancelled) return;
+            void submitPromoteToLive(token);
+          },
+          "error-callback": () => {
+            if (cancelled) return;
+            apiRef?.reset?.(widgetId);
+            setPromoteError("Turnstile verification failed. Please try again.");
+          },
+          "expired-callback": () => {
+            if (cancelled) return;
+            apiRef?.reset?.(widgetId);
+            setPromoteError("Turnstile challenge expired. Please try again.");
+          },
+        });
+        turnstileWidgetIdRef.current = widgetId;
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setTurnstileOpen(false);
+        setPromoteError(
+          err instanceof Error ? err.message : "Failed to load Turnstile verification",
+        );
+      });
+
+    return () => {
+      cancelled = true;
+      turnstileWidgetIdRef.current = undefined;
+      turnstileApiRef.current = undefined;
+      if (widgetId && apiRef?.remove) {
+        try {
+          apiRef.remove(widgetId);
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+    };
+  }, [turnstileOpen, effectiveTurnstileSiteKey, submitPromoteToLive]);
 
   const handleToggleSplitPane = useCallback(() => {
     setSplitPaneOpen((prev) => {
@@ -576,26 +736,28 @@ export function App({ wsFactory }: AppProps = {}) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-hidden">
-          {doc.kind === "json" ? (
-            <JsonWorkbench
-              workspaceDoc={workspaceDoc}
-              docId={doc.id}
-              awareness={awareness}
-              readOnly={readOnly}
-              theme={theme}
-              onCreateDocFromResult={handleCreateDocFromQuery}
-              activeDrawer={paneNumber === 1 ? pane1JsonDrawer : undefined}
-              onOpenDrawer={paneNumber === 1 ? setPane1JsonDrawer : undefined}
-            />
-          ) : (
-            <MarkdownWorkbench
-              ytext={ytext}
-              docName={doc.name}
-              awareness={awareness}
-              readOnly={readOnly}
-              theme={theme}
-            />
-          )}
+          <ErrorBoundary key={doc.id} fallbackTitle={`Error rendering ${doc.name}`}>
+            {doc.kind === "json" ? (
+              <JsonWorkbench
+                workspaceDoc={workspaceDoc}
+                docId={doc.id}
+                awareness={awareness}
+                readOnly={readOnly}
+                theme={theme}
+                onCreateDocFromResult={handleCreateDocFromQuery}
+                activeDrawer={paneNumber === 1 ? pane1JsonDrawer : undefined}
+                onOpenDrawer={paneNumber === 1 ? setPane1JsonDrawer : undefined}
+              />
+            ) : (
+              <MarkdownWorkbench
+                ytext={ytext}
+                docName={doc.name}
+                awareness={awareness}
+                readOnly={readOnly}
+                theme={theme}
+              />
+            )}
+          </ErrorBoundary>
         </div>
       </div>
     );
@@ -630,6 +792,22 @@ export function App({ wsFactory }: AppProps = {}) {
         isPromoting={isPromoting}
         promoteError={promoteError}
       />
+
+      {syncError && !urlError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between border-b border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200 print:hidden"
+        >
+          <span>{syncError}</span>
+          <button
+            type="button"
+            onClick={() => setSyncError(null)}
+            className="rounded px-1.5 py-0.5 text-[11px] underline hover:text-white"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {urlError ? (
         <main className="flex flex-1 items-center justify-center p-6">
@@ -723,6 +901,37 @@ export function App({ wsFactory }: AppProps = {}) {
         onClose={() => setCommandPaletteOpen(false)}
         actions={commandActions}
       />
+
+      {turnstileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verify human challenge"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-sm rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-xs shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                Verify before creating workspace
+              </h2>
+              <button
+                type="button"
+                aria-label="Cancel verification"
+                onClick={() => setTurnstileOpen(false)}
+                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div ref={turnstileContainerRef} data-testid="turnstile-widget" className="min-h-[65px]" />
+            {promoteError && (
+              <p role="alert" className="mt-2 text-red-400">
+                {promoteError}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

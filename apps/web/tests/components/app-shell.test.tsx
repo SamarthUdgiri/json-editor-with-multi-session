@@ -2,11 +2,14 @@ import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LIMITS } from "@collab-ws/shared";
-import { generateWorkspaceSecrets } from "../../src/crypto/e2ee";
+import { LIMITS, Opcode, encodeAwarenessFrame } from "@collab-ws/shared";
+import * as Y from "yjs";
+import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
+import { encryptFrame, generateWorkspaceSecrets } from "../../src/crypto/e2ee";
 import { WorkspaceDoc } from "../../src/collab/workspace-doc";
 import type { E2EESyncProvider, SnapshotSummary } from "../../src/collab/sync-provider";
 import { App } from "../../src/App";
+import { ErrorBoundary } from "../../src/components/ErrorBoundary";
 import { ShareModal } from "../../src/components/ShareModal";
 import { StorageMeter } from "../../src/components/StorageMeter";
 import { SnapshotsModal } from "../../src/components/SnapshotsModal";
@@ -137,7 +140,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     const replaceStateSpy = vi.spyOn(window.history, "replaceState");
 
     const wsFactory = vi.fn(() => new MockWebSocket("editor") as unknown as WebSocket);
-    render(<App wsFactory={wsFactory} />);
+    render(<App wsFactory={wsFactory} turnstileSiteKey="" />);
 
     const promoteBtn = screen.getByRole("button", {
       name: /create & share live workspace/i,
@@ -264,7 +267,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     );
 
     const wsFactory = vi.fn(() => new MockWebSocket("editor") as unknown as WebSocket);
-    render(<App wsFactory={wsFactory} />);
+    render(<App wsFactory={wsFactory} turnstileSiteKey="" />);
 
     await waitFor(() => {
       expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
@@ -387,5 +390,203 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     await waitFor(() => {
       expect(mockProvider.deleteSnapshot).toHaveBeenCalledWith("snap-1");
     });
+  });
+
+  it("renders Turnstile challenge with default sitekey and action, sends token, and resets widget on failure", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: false, error: "Turnstile verification failed" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    let capturedCallback: ((token: string) => void) | undefined;
+    const renderMock = vi.fn((_el: HTMLElement | string, opts: { sitekey: string; action?: string; callback: (token: string) => void }) => {
+      capturedCallback = opts.callback;
+      queueMicrotask(() => opts.callback("turnstile-token-1"));
+      return "widget-1";
+    });
+    const resetMock = vi.fn();
+    window.turnstile = {
+      render: renderMock,
+      reset: resetMock,
+      remove: vi.fn(),
+    };
+
+    render(<App wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /create & share live workspace/i }),
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+    expect(renderMock).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({
+        sitekey: "0x4AAAAAAGxOQWS5vvSPbjF3",
+        action: "create_workspace",
+      }),
+    );
+
+    const [, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const firstBody = JSON.parse(String(firstInit.body)) as Record<string, string>;
+    expect(firstBody.turnstileToken).toBe("turnstile-token-1");
+    expect(firstBody["cf-turnstile-response"]).toBe("turnstile-token-1");
+
+    await waitFor(() => {
+      expect(resetMock).toHaveBeenCalledWith("widget-1");
+    });
+
+    // Retry after reset succeeds with a fresh single-use token
+    capturedCallback?.("turnstile-token-2");
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    const [, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    const secondBody = JSON.parse(String(secondInit.body)) as Record<string, string>;
+    expect(secondBody.turnstileToken).toBe("turnstile-token-2");
+    expect(secondBody["cf-turnstile-response"]).toBe("turnstile-token-2");
+    delete window.turnstile;
+  });
+
+  it("guards against non-string peer awareness user.name and invalid color without crashing HeaderBar", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`,
+    );
+
+    let capturedWs: MockWebSocket | null = null;
+    render(
+      <App
+        wsFactory={() => {
+          capturedWs = new MockWebSocket("editor");
+          return capturedWs as unknown as WebSocket;
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
+    });
+
+    const remoteDoc = new Y.Doc();
+    const remoteAwareness = new Awareness(remoteDoc);
+    remoteAwareness.setLocalStateField("user", {
+      name: 123 as unknown as string,
+      color: "red; position: fixed",
+    });
+    const rawUpdate = encodeAwarenessUpdate(remoteAwareness, [remoteDoc.clientID]);
+    const encrypted = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "awareness",
+      rawUpdate,
+    );
+    const wireFrame = encodeAwarenessFrame(encrypted);
+    capturedWs!.onmessage?.(
+      new MessageEvent("message", {
+        data: wireFrame.buffer.slice(wireFrame.byteOffset, wireFrame.byteOffset + wireFrame.byteLength),
+      }),
+    );
+
+    await waitFor(() => {
+      const avatars = screen.getByLabelText("Active collaborators");
+      expect(avatars.children.length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.getByLabelText("Active collaborators")).toHaveTextContent("CO");
+  });
+
+  it("FileSidebar rejects files exceeding LIMITS.HARD_CEILING_BYTES and ErrorBoundary isolates render errors", async () => {
+    const onCreateDoc = vi.fn();
+    render(
+      <FileSidebar
+        documents={[]}
+        pane1DocId={null}
+        pane2DocId={null}
+        splitPaneOpen={false}
+        readOnly={false}
+        onSelectPane1={vi.fn()}
+        onOpenInPane2={vi.fn()}
+        onCreateDoc={onCreateDoc}
+        onRenameDoc={vi.fn()}
+        onDeleteDoc={vi.fn()}
+      />,
+    );
+
+    const fileInput = screen.getByLabelText("Upload JSON or Markdown files") as HTMLInputElement;
+    const hugeFile = new File(["{}"], "huge.json", { type: "application/json" });
+    Object.defineProperty(hugeFile, "size", { value: LIMITS.HARD_CEILING_BYTES + 1 });
+    fireEvent.change(fileInput, { target: { files: [hugeFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/exceeds/i);
+    });
+    expect(onCreateDoc).not.toHaveBeenCalled();
+
+    cleanup();
+    const Thrower = () => {
+      throw new Error("Simulated pane crash");
+    };
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <ErrorBoundary fallbackTitle="Pane Crashed">
+        <Thrower />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Pane Crashed");
+    expect(screen.getByRole("alert")).toHaveTextContent("Simulated pane crash");
+    errorSpy.mockRestore();
+  });
+
+  it("keeps workbench mounted on non-fatal Snapshot NOT_FOUND while synced", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`,
+    );
+
+    let capturedWs: MockWebSocket | null = null;
+    render(
+      <App
+        wsFactory={() => {
+          capturedWs = new MockWebSocket("editor");
+          return capturedWs as unknown as WebSocket;
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
+    });
+
+    capturedWs!.onmessage?.(
+      new MessageEvent("message", {
+        data: JSON.stringify({
+          type: "error",
+          code: "NOT_FOUND",
+          message: "Snapshot not found",
+        }),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Snapshot not found");
+    });
+    expect(screen.queryByText(/cannot open encrypted workspace/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: /documents sidebar/i })).toBeInTheDocument();
   });
 });

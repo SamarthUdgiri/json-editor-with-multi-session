@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  LIMITS,
   Opcode,
   decodeAwarenessFrame,
   decodeCheckpointFrame,
@@ -96,5 +97,13 @@ describe("binary wire protocol codecs", () => {
     expect(() =>
       encodeSnapshotCreateFrame("ok", new Uint8Array(65536), new Uint8Array([2])),
     ).toThrow();
+  });
+
+  it("rejects awareness frames exceeding LIMITS.MAX_AWARENESS_BYTES", () => {
+    const okFrame = encodeAwarenessFrame(new Uint8Array(LIMITS.MAX_AWARENESS_BYTES));
+    expect(decodeAwarenessFrame(okFrame).byteLength).toBe(LIMITS.MAX_AWARENESS_BYTES);
+
+    const oversized = encodeAwarenessFrame(new Uint8Array(LIMITS.MAX_AWARENESS_BYTES + 1));
+    expect(() => decodeAwarenessFrame(oversized)).toThrow(/cap/i);
   });
 });

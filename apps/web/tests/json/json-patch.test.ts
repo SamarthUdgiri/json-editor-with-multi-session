@@ -44,6 +44,14 @@ describe("json-patch", () => {
       expect(res.valid).toBe(false);
       expect(res.root).toBeUndefined();
     });
+
+    it("returns valid: false without throwing RangeError on deeply nested JSON (5000 brackets)", () => {
+      const deep = "[".repeat(5000) + "]".repeat(5000);
+      const res = parseJsonTreeSafe(deep);
+      expect(res.valid).toBe(false);
+      expect(res.root).toBeUndefined();
+      expect(res.error).toMatch(/depth/i);
+    });
   });
 
   describe("CRDT minimal source-offset edits", () => {

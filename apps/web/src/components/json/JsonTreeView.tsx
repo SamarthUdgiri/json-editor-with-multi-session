@@ -477,6 +477,7 @@ export function JsonTreeView({
                       disabled={readOnly}
                       aria-label={`Rename key ${node.keyLabel} at ${node.pathStr}`}
                       onClick={() => {
+                        if (readOnly) return;
                         setEditingKeyPath(node.pathStr);
                         setEditingKeyDraft(node.keyLabel);
                       }}
@@ -527,6 +528,7 @@ export function JsonTreeView({
                       disabled={readOnly}
                       aria-label={`Edit value at ${node.pathStr}`}
                       onClick={() => {
+                        if (readOnly) return;
                         setEditingValuePath(node.pathStr);
                         setEditingValueDraft(
                           node.value === null ? "null" : String(node.value),
@@ -563,6 +565,7 @@ export function JsonTreeView({
                         disabled={readOnly}
                         value={node.valueType}
                         onChange={(e) => {
+                          if (readOnly) return;
                           const nextType = e.target.value as JsonValueType;
                           editValueAtPath(
                             ytext,
@@ -611,7 +614,10 @@ export function JsonTreeView({
                           disabled={readOnly}
                           aria-label={`Delete ${node.pathStr}`}
                           title="Delete"
-                          onClick={() => deleteAtPath(ytext, node.path)}
+                          onClick={() => {
+                            if (readOnly) return;
+                            deleteAtPath(ytext, node.path);
+                          }}
                           className="rounded p-1 text-[var(--text-muted)] hover:bg-red-500/20 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Trash2 className="h-3 w-3" />
