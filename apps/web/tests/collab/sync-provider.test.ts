@@ -12,7 +12,12 @@ import {
   type ClientControlMessage,
   type ServerControlMessage,
 } from "@collab-ws/shared";
-import { decryptFrame, encryptFrame, generateWorkspaceSecrets, type WorkspaceSecrets } from "../../src/crypto/e2ee";
+import {
+  decryptFrame,
+  encryptFrame,
+  generateWorkspaceSecrets,
+  type WorkspaceSecrets,
+} from "../../src/crypto/e2ee";
 import { WorkspaceDoc } from "../../src/collab/workspace-doc";
 import { EncryptedIdbStore } from "../../src/storage/encrypted-idb";
 import { E2EESyncProvider } from "../../src/collab/sync-provider";
@@ -25,7 +30,10 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function waitUntil(predicate: () => boolean | Promise<boolean>, maxTicks = 200): Promise<void> {
+async function waitUntil(
+  predicate: () => boolean | Promise<boolean>,
+  maxTicks = 200,
+): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (await predicate()) return;
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -97,7 +105,10 @@ class InMemoryRelay {
   sockets = new Map<MockSocket, { role: "editor" | "viewer"; clientId: string }>();
   updates: Array<{ seq: number; payload: Uint8Array }> = [];
   checkpoint: { upToSeq: number; payload: Uint8Array } | null = null;
-  snapshots = new Map<string, { id: string; metaBase64: string; bodyBase64: string; sizeBytes: number; createdAt: number }>();
+  snapshots = new Map<
+    string,
+    { id: string; metaBase64: string; bodyBase64: string; sizeBytes: number; createdAt: number }
+  >();
   lastSeq = 0;
   autoAck = true;
 
@@ -122,7 +133,10 @@ class InMemoryRelay {
         const checkpointSeq = this.checkpoint?.upToSeq ?? 0;
         const deltaBytes = this.updates.reduce((sum, u) => sum + u.payload.byteLength, 0);
         const checkpointBytes = this.checkpoint?.payload.byteLength ?? 0;
-        const snapshotBytes = Array.from(this.snapshots.values()).reduce((s, x) => s + x.sizeBytes, 0);
+        const snapshotBytes = Array.from(this.snapshots.values()).reduce(
+          (s, x) => s + x.sizeBytes,
+          0,
+        );
 
         sender.receiveText({
           type: "auth_ok",
@@ -192,7 +206,11 @@ class InMemoryRelay {
       if (msg.type === "workspace_terminate") {
         const info = this.sockets.get(sender);
         if (info?.role !== "editor") {
-          sender.receiveText({ type: "error", code: "FORBIDDEN_READ_ONLY", message: "Viewers cannot terminate workspace" });
+          sender.receiveText({
+            type: "error",
+            code: "FORBIDDEN_READ_ONLY",
+            message: "Viewers cannot terminate workspace",
+          });
           return;
         }
         const peers = Array.from(this.sockets.keys());
@@ -282,7 +300,10 @@ class InMemoryRelay {
         sizeBytes,
         createdAt: Date.now(),
       });
-      const snapshotBytes = Array.from(this.snapshots.values()).reduce((s, x) => s + x.sizeBytes, 0);
+      const snapshotBytes = Array.from(this.snapshots.values()).reduce(
+        (s, x) => s + x.sizeBytes,
+        0,
+      );
       sender.receiveText({
         type: "snapshot_saved",
         id,
@@ -474,7 +495,9 @@ describe("E2EESyncProvider", () => {
 
     const b = await makeProvider(secrets, relay);
     await b.provider.connect();
-    await waitUntil(() => b.doc.getDocumentText(docId)?.toString() === '{"offline":true,"saved":1}');
+    await waitUntil(
+      () => b.doc.getDocumentText(docId)?.toString() === '{"offline":true,"saved":1}',
+    );
     expect(b.doc.getDocumentText(docId)?.toString()).toBe('{"offline":true,"saved":1}');
   });
 
@@ -503,7 +526,12 @@ describe("E2EESyncProvider", () => {
 
     for (let i = 0; i < capturedUpdates.length; i++) {
       const seq = startSeq + 1 + i;
-      const enc = await encryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", capturedUpdates[i]);
+      const enc = await encryptFrame(
+        secrets.aesKeyBytes,
+        secrets.workspaceId,
+        "update",
+        capturedUpdates[i],
+      );
       relay.lastSeq = seq;
       relay.updates.push({ seq, payload: enc });
       aSocket.receiveBinary(encodeServerUpdate(seq, enc));
@@ -512,12 +540,19 @@ describe("E2EESyncProvider", () => {
     // Create an out-of-order tail update at seq=102 (skipping 101!)
     cleanText.insert(cleanText.length, "-OUT_OF_ORDER_TAIL_102");
     const tailUpdate = capturedUpdates[capturedUpdates.length - 1];
-    const encTail = await encryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", tailUpdate);
+    const encTail = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "update",
+      tailUpdate,
+    );
     relay.lastSeq = 102;
     relay.updates.push({ seq: 102, payload: encTail });
     aSocket.receiveBinary(encodeServerUpdate(102, encTail));
 
-    await waitUntil(() => (a.doc.getDocumentText(docId)?.toString() ?? "").includes(`-${needed - 1}`));
+    await waitUntil(() =>
+      (a.doc.getDocumentText(docId)?.toString() ?? "").includes(`-${needed - 1}`),
+    );
 
     // Trigger compaction condition via a local edit getting update_ack with deltaCount >= 100
     a.doc.getDocumentText(docId)!.insert(0, "head:");
@@ -592,7 +627,9 @@ describe("E2EESyncProvider", () => {
 
     // Viewer dropped outgoing 0x01 frame
     expect(relay.updates.length).toBe(updatesBefore);
-    await expect(viewer.provider.createSnapshot("Illegal", "Eve")).rejects.toThrow(/viewer|read-only/i);
+    await expect(viewer.provider.createSnapshot("Illegal", "Eve")).rejects.toThrow(
+      /viewer|read-only/i,
+    );
     await expect(viewer.provider.deleteSnapshot(list[0].id)).rejects.toThrow(/viewer|read-only/i);
 
     // Editor deletes snapshot

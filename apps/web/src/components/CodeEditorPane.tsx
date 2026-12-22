@@ -25,13 +25,7 @@ import {
 import { defaultKeymap } from "@codemirror/commands";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import {
-  forceLinting,
-  lintGutter,
-  lintKeymap,
-  linter,
-  type Diagnostic,
-} from "@codemirror/lint";
+import { forceLinting, lintGutter, lintKeymap, linter, type Diagnostic } from "@codemirror/lint";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 
@@ -106,10 +100,7 @@ function buildEditorTheme(theme: "dark" | "light"): Extension {
   );
 }
 
-function clampDiagnostics(
-  diagnostics: readonly Diagnostic[],
-  docLength: number,
-): Diagnostic[] {
+function clampDiagnostics(diagnostics: readonly Diagnostic[], docLength: number): Diagnostic[] {
   return diagnostics.map((diag) => {
     const from = Math.max(0, Math.min(diag.from, docLength));
     const to = Math.max(from, Math.min(diag.to, docLength));
@@ -160,12 +151,8 @@ export function CodeEditorPane({
 
     const combinedLinter = linter(
       (view) => {
-        const syntaxDiags =
-          languageRef.current === "json" ? jsonSyntaxLinter(view) : [];
-        const external = clampDiagnostics(
-          externalDiagnosticsRef.current,
-          view.state.doc.length,
-        );
+        const syntaxDiags = languageRef.current === "json" ? jsonSyntaxLinter(view) : [];
+        const external = clampDiagnostics(externalDiagnosticsRef.current, view.state.doc.length);
         return [...syntaxDiags, ...external];
       },
       { delay: 200 },
@@ -202,9 +189,7 @@ export function CodeEditorPane({
         lintGutter(),
         combinedLinter,
         compartments.language.of(
-          language === "json"
-            ? json()
-            : markdown({ base: markdownLanguage }),
+          language === "json" ? json() : markdown({ base: markdownLanguage }),
         ),
         compartments.readOnly.of([
           EditorState.readOnly.of(readOnly),
@@ -215,10 +200,7 @@ export function CodeEditorPane({
         compartments.aria.of(
           EditorView.contentAttributes.of({
             "aria-label":
-              ariaLabel ??
-              (language === "json"
-                ? "JSON code editor"
-                : "Markdown code editor"),
+              ariaLabel ?? (language === "json" ? "JSON code editor" : "Markdown code editor"),
           }),
         ),
         yCollab(ytext, safeAwareness, {
@@ -250,17 +232,12 @@ export function CodeEditorPane({
     view.dispatch({
       effects: [
         compartments.language.reconfigure(
-          language === "json"
-            ? json()
-            : markdown({ base: markdownLanguage }),
+          language === "json" ? json() : markdown({ base: markdownLanguage }),
         ),
         compartments.aria.reconfigure(
           EditorView.contentAttributes.of({
             "aria-label":
-              ariaLabel ??
-              (language === "json"
-                ? "JSON code editor"
-                : "Markdown code editor"),
+              ariaLabel ?? (language === "json" ? "JSON code editor" : "Markdown code editor"),
           }),
         ),
       ],

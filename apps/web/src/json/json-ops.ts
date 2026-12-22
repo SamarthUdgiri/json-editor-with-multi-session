@@ -1,9 +1,7 @@
 import { jsonrepair } from "jsonrepair";
 import * as Y from "yjs";
 
-export type JsonTransformResult =
-  | { ok: true; text: string }
-  | { ok: false; error: string };
+export type JsonTransformResult = { ok: true; text: string } | { ok: false; error: string };
 
 function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

@@ -119,9 +119,7 @@ export function parseJsonTreeSafe(source: string): SafeJsonTreeResult {
     root,
     value: fallbackValue,
     parseErrors:
-      parseErrors.length > 0
-        ? parseErrors
-        : [{ error: 1 as ParseErrorCode, offset: 0, length: 0 }],
+      parseErrors.length > 0 ? parseErrors : [{ error: 1 as ParseErrorCode, offset: 0, length: 0 }],
     valid: false,
   };
 }
@@ -141,7 +139,10 @@ function detectFormattingOptions(source: string): FormattingOptions {
   };
 }
 
-function trimEditToMinimalSpan(source: string, edit: Edit): {
+function trimEditToMinimalSpan(
+  source: string,
+  edit: Edit,
+): {
   offset: number;
   deleteLength: number;
   insertContent: string;
@@ -265,7 +266,12 @@ export function renameKeyAtPath(
 
   const valueNode = findNodeAtLocation(parsed.root, path);
   const propNode = valueNode?.parent;
-  if (!propNode || propNode.type !== "property" || !propNode.children || propNode.children.length < 2) {
+  if (
+    !propNode ||
+    propNode.type !== "property" ||
+    !propNode.children ||
+    propNode.children.length < 2
+  ) {
     return false;
   }
 

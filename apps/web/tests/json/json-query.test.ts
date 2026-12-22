@@ -35,10 +35,7 @@ describe("json-query", () => {
     const grouped = runJsonQuery(USERS_JSON, "groupBy(.dept)");
     expect(grouped.ok).toBe(true);
     if (grouped.ok) {
-      expect(Object.keys(grouped.value as Record<string, unknown>)).toEqual([
-        "eng",
-        "sales",
-      ]);
+      expect(Object.keys(grouped.value as Record<string, unknown>)).toEqual(["eng", "sales"]);
       expect(grouped.itemCount).toBe(2);
     }
 

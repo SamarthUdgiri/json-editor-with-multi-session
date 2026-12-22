@@ -360,15 +360,9 @@ describe("MarkdownWorkbench", () => {
   });
 
   it("synchronizes scroll between editor and preview via data-source-line in Split mode", async () => {
-    const md = [
-      "# Line 1",
-      "",
-      "Paragraph line 3",
-      "",
-      "## Line 5",
-      "",
-      "Paragraph line 7",
-    ].join("\n");
+    const md = ["# Line 1", "", "Paragraph line 3", "", "## Line 5", "", "Paragraph line 7"].join(
+      "\n",
+    );
     const { ytext, awareness } = createDoc(md);
 
     render(
@@ -394,10 +388,10 @@ describe("MarkdownWorkbench", () => {
     Object.defineProperty(previewPane, "scrollHeight", { value: 1000, configurable: true });
     Object.defineProperty(previewPane, "clientHeight", { value: 200, configurable: true });
 
-    previewPane.getBoundingClientRect = () => ({ top: 0 } as DOMRect);
+    previewPane.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
     const markers = previewPane.querySelectorAll<HTMLElement>("[data-source-line]");
     markers.forEach((el, idx) => {
-      el.getBoundingClientRect = () => ({ top: idx * 200 } as DOMRect);
+      el.getBoundingClientRect = () => ({ top: idx * 200 }) as DOMRect;
     });
 
     editorScroller.scrollTop = 40;

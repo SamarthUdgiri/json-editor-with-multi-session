@@ -126,7 +126,10 @@ async function verifyTokenHash(token: string, expectedHexHash: string): Promise<
  */
 export class WorkspaceDO extends DurableObject<WorkerEnv> {
   private wsPrefix = "unknown";
-  private readonly awarenessRateWindows = new Map<WebSocket, { windowStart: number; count: number }>();
+  private readonly awarenessRateWindows = new Map<
+    WebSocket,
+    { windowStart: number; count: number }
+  >();
 
   constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
@@ -448,7 +451,10 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
 
     const readOk = await verifyTokenHash(parsed.readToken, meta.read_token_hash);
     if (!readOk) {
-      this.logEvent("ws_auth_failed", { workspacePrefix: attachment.wsPrefix, code: "UNAUTHORIZED" });
+      this.logEvent("ws_auth_failed", {
+        workspacePrefix: attachment.wsPrefix,
+        code: "UNAUTHORIZED",
+      });
       rejectUnauthorized("Invalid read token");
       return;
     }
@@ -502,7 +508,9 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
     });
 
     const sinceSeq =
-      typeof parsed.sinceSeq === "number" && Number.isFinite(parsed.sinceSeq) && parsed.sinceSeq >= 0
+      typeof parsed.sinceSeq === "number" &&
+      Number.isFinite(parsed.sinceSeq) &&
+      parsed.sinceSeq >= 0
         ? Math.floor(parsed.sinceSeq)
         : 0;
 
@@ -517,7 +525,10 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
 
     const minDeltaSeq = Math.max(sinceSeq, freshMeta.checkpoint_seq);
     const deltaRows = this.ctx.storage.sql
-      .exec<UpdateRow>("SELECT seq, payload FROM updates WHERE seq > ? ORDER BY seq ASC", minDeltaSeq)
+      .exec<UpdateRow>(
+        "SELECT seq, payload FROM updates WHERE seq > ? ORDER BY seq ASC",
+        minDeltaSeq,
+      )
       .toArray();
 
     for (const row of deltaRows) {
@@ -727,7 +738,10 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
       if (!meta) {
         return { ok: false as const, code: "NOT_FOUND" as const, message: "Workspace missing" };
       }
-      if (meta.checkpoint_bytes + meta.delta_bytes + payload.byteLength > LIMITS.HARD_CEILING_BYTES) {
+      if (
+        meta.checkpoint_bytes + meta.delta_bytes + payload.byteLength >
+        LIMITS.HARD_CEILING_BYTES
+      ) {
         return {
           ok: false as const,
           code: "PAYLOAD_TOO_LARGE" as const,
@@ -975,7 +989,11 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
         .exec<{ id: string }>("SELECT id FROM snapshots WHERE id = ?", id)
         .toArray();
       if (dup.length > 0) {
-        return { ok: false as const, code: "INVALID_FRAME" as const, message: "Duplicate snapshot id" };
+        return {
+          ok: false as const,
+          code: "INVALID_FRAME" as const,
+          message: "Duplicate snapshot id",
+        };
       }
 
       const countRow = this.ctx.storage.sql

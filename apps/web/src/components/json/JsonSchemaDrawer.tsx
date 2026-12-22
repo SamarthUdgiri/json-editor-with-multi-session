@@ -1,10 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 import type { WorkspaceDoc, WorkspaceDocumentMeta } from "../../collab/workspace-doc";
-import {
-  type SchemaDiagnostic,
-  type SchemaValidationResult,
-} from "../../json/json-schema";
+import { type SchemaDiagnostic, type SchemaValidationResult } from "../../json/json-schema";
 import { validateWithJsonSchemaAsync } from "../../json/json-schema-worker-client";
 
 export interface JsonSchemaDrawerProps {
@@ -34,7 +31,7 @@ export function JsonSchemaDrawer({
   );
   const [schemaText, setSchemaText] = useState<string>(() => {
     const id = workspaceDoc.getSchemaDocId(docId);
-    return id ? workspaceDoc.getDocumentText(id)?.toString() ?? "" : "";
+    return id ? (workspaceDoc.getDocumentText(id)?.toString() ?? "") : "";
   });
   const [localValidation, setLocalValidation] = useState<SchemaValidationResult | null>(null);
   const isControlled = validationResult !== undefined;
@@ -42,13 +39,11 @@ export function JsonSchemaDrawer({
 
   useEffect(() => {
     const refreshMeta = (): void => {
-      setDocs(
-        workspaceDoc.listDocuments().filter((d) => d.kind === "json" && d.id !== docId),
-      );
+      setDocs(workspaceDoc.listDocuments().filter((d) => d.kind === "json" && d.id !== docId));
       const currentBound = workspaceDoc.getSchemaDocId(docId) ?? "";
       setBoundSchemaId(currentBound);
       setSchemaText(
-        currentBound ? workspaceDoc.getDocumentText(currentBound)?.toString() ?? "" : "",
+        currentBound ? (workspaceDoc.getDocumentText(currentBound)?.toString() ?? "") : "",
       );
     };
 
@@ -90,9 +85,7 @@ export function JsonSchemaDrawer({
     if (readOnly) return;
     workspaceDoc.bindSchema(docId, nextId || null);
     setBoundSchemaId(nextId);
-    const nextSchemaText = nextId
-      ? workspaceDoc.getDocumentText(nextId)?.toString() ?? ""
-      : "";
+    const nextSchemaText = nextId ? (workspaceDoc.getDocumentText(nextId)?.toString() ?? "") : "";
     setSchemaText(nextSchemaText);
     if (!isControlled) {
       if (!nextId) {
@@ -156,9 +149,7 @@ export function JsonSchemaDrawer({
             {validation.error}
           </div>
         ) : validation.valid ? (
-          <p className="text-emerald-300">
-            All properties conform to the bound JSON Schema.
-          </p>
+          <p className="text-emerald-300">All properties conform to the bound JSON Schema.</p>
         ) : (
           <ul className="space-y-1.5">
             {validation.diagnostics.map((diag, idx) => (

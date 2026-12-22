@@ -79,9 +79,15 @@ describe("binary wire protocol codecs", () => {
     expect(() => decodeAwarenessFrame(new Uint8Array(0))).toThrow();
     expect(() => decodeAwarenessFrame(new Uint8Array([Opcode.UPDATE, 1]))).toThrow();
 
-    expect(() => decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 0]))).toThrow();
-    expect(() => decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 5, 2, 65, 66, 1]))).toThrow();
-    expect(() => decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 0, 0]))).toThrow();
+    expect(() =>
+      decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 0])),
+    ).toThrow();
+    expect(() =>
+      decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 5, 2, 65, 66, 1])),
+    ).toThrow();
+    expect(() =>
+      decodeSnapshotCreateFrame(new Uint8Array([Opcode.SNAPSHOT_CREATE, 0, 0, 0])),
+    ).toThrow();
     expect(() => decodeSnapshotCreateFrame(new Uint8Array([Opcode.UPDATE, 0, 0, 1, 65]))).toThrow();
   });
 

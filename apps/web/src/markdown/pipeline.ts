@@ -106,28 +106,12 @@ const KATEX_SVG_TAGS = ["svg", "path", "line", "rect", "g"] as const;
 export const markdownSanitizeSchema: Schema = {
   ...defaultSchema,
   strip: ["script", "style"],
-  tagNames: [
-    ...(defaultSchema.tagNames ?? []),
-    ...KATEX_MATHML_TAGS,
-    ...KATEX_SVG_TAGS,
-  ],
+  tagNames: [...(defaultSchema.tagNames ?? []), ...KATEX_MATHML_TAGS, ...KATEX_SVG_TAGS],
   attributes: {
     ...defaultSchema.attributes,
-    "*": [
-      ...(defaultSchema.attributes?.["*"] ?? []),
-      "dataSourceLine",
-      "ariaHidden",
-    ],
-    span: [
-      ["className", SAFE_CLASS_TOKEN_REGEX],
-      ["style", SAFE_INLINE_STYLE_REGEX],
-      "ariaHidden",
-    ],
-    pre: [
-      ["className", SAFE_CLASS_TOKEN_REGEX],
-      ["style", SAFE_INLINE_STYLE_REGEX],
-      "tabIndex",
-    ],
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "dataSourceLine", "ariaHidden"],
+    span: [["className", SAFE_CLASS_TOKEN_REGEX], ["style", SAFE_INLINE_STYLE_REGEX], "ariaHidden"],
+    pre: [["className", SAFE_CLASS_TOKEN_REGEX], ["style", SAFE_INLINE_STYLE_REGEX], "tabIndex"],
     code: [["className", /^language-./]],
     math: ["xmlns", "display"],
     annotation: ["encoding"],
@@ -320,10 +304,7 @@ function collectHighlightCandidates(tree: Root): HighlightCandidate[] {
   return candidates;
 }
 
-async function applyShikiHighlighting(
-  tree: Root,
-  theme: "dark" | "light"
-): Promise<void> {
+async function applyShikiHighlighting(tree: Root, theme: "dark" | "light"): Promise<void> {
   const candidates = collectHighlightCandidates(tree);
   if (candidates.length === 0) {
     return;
@@ -357,8 +338,7 @@ async function applyShikiHighlighting(
         theme: shikiTheme,
       });
       const highlightedPre = highlightedRoot.children.find(
-        (child): child is Element =>
-          child.type === "element" && child.tagName === "pre"
+        (child): child is Element => child.type === "element" && child.tagName === "pre",
       );
       if (!highlightedPre) {
         continue;
@@ -367,9 +347,7 @@ async function applyShikiHighlighting(
       const existingSourceLine = preNode.properties?.dataSourceLine;
       preNode.properties = {
         ...highlightedPre.properties,
-        ...(existingSourceLine !== undefined
-          ? { dataSourceLine: existingSourceLine }
-          : {}),
+        ...(existingSourceLine !== undefined ? { dataSourceLine: existingSourceLine } : {}),
       };
       preNode.children = highlightedPre.children as ElementContent[];
     } catch {
@@ -380,7 +358,7 @@ async function applyShikiHighlighting(
 
 export async function renderMarkdownToSafeHtml(
   markdown: string,
-  options?: RenderMarkdownOptions
+  options?: RenderMarkdownOptions,
 ): Promise<RenderMarkdownResult> {
   const processor = unified()
     .use(remarkParse)

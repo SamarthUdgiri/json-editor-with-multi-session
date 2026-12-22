@@ -63,6 +63,7 @@
 ### Task 1: Workspace Install, Tooling Configs & Shared Constants
 
 **Files:**
+
 - Modify: `package.json`, `apps/worker/wrangler.jsonc` (if binding types need adjustment)
 - Create: `packages/shared/vitest.config.ts`
 - Create: `packages/shared/src/constants.ts`
@@ -75,6 +76,7 @@
 - Test: `packages/shared/tests/constants.test.ts`
 
 **Interfaces:**
+
 - Produces (`packages/shared/src/constants.ts` & re-exported via `@collab-ws/shared`):
   - `WORKSPACE_ID_REGEX: RegExp` (`^[A-Za-z0-9_-]{22}$`)
   - `SHA256_HEX_REGEX: RegExp` (`^[a-f0-9]{64}$`)
@@ -84,26 +86,26 @@
   - `WsErrorCode`: `"UNAUTHORIZED" | "FORBIDDEN_READ_ONLY" | "PAYLOAD_TOO_LARGE" | "INVALID_FRAME" | "NOT_FOUND" | "LIMIT_EXCEEDED"`
 
 - [ ] **Step 1: Install monorepo dependencies and configure Vite + Vitest per workspace**
-  Run `npm install` at the repository root to resolve `@collab-ws/shared`, `@collab-ws/web`, and `@collab-ws/worker` dependencies and generate `package-lock.json`.
-  Create:
+      Run `npm install` at the repository root to resolve `@collab-ws/shared`, `@collab-ws/web`, and `@collab-ws/worker` dependencies and generate `package-lock.json`.
+      Create:
   - `packages/shared/vitest.config.ts` (`environment: "node"`)
   - `apps/web/vite.config.ts` (`plugins: [react(), tailwindcss()]`, `server.proxy["/api"]` targeting `http://127.0.0.1:8787` with `ws: true`)
   - `apps/web/vitest.config.ts` (`environment: "jsdom"`, `setupFiles` if needed)
   - `apps/worker/vitest.config.ts` (`cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })` from `@cloudflare/vitest-plugin`)
 
 - [ ] **Step 2: Write the failing test** (`packages/shared/tests/constants.test.ts`)
-  Assert `LIMITS` exact byte/count/TTL/throttle numbers from Global Constraints, `WORKSPACE_ID_REGEX` accepts 22-char base64url and rejects shorter/invalid strings, and `SHA256_HEX_REGEX` accepts 64-char lowercase hex.
+      Assert `LIMITS` exact byte/count/TTL/throttle numbers from Global Constraints, `WORKSPACE_ID_REGEX` accepts 22-char base64url and rejects shorter/invalid strings, and `SHA256_HEX_REGEX` accepts 64-char lowercase hex.
 
 - [ ] **Step 3: Run test to verify it fails**
-  Run: `npm run test -w @collab-ws/shared -- tests/constants.test.ts`
-  Expected: FAIL (`src/constants.ts` not found).
+      Run: `npm run test -w @collab-ws/shared -- tests/constants.test.ts`
+      Expected: FAIL (`src/constants.ts` not found).
 
 - [ ] **Step 4: Implement `packages/shared/src/constants.ts`, `packages/shared/src/index.ts`, `apps/web/index.html`, and `apps/web/src/index.css`**
-  Export `WORKSPACE_ID_REGEX`, `SHA256_HEX_REGEX`, `HKDF_READ_AUTH_INFO`, `LIMITS`, `FrameKind`, and `WsErrorCode`. Add Tailwind v4 `@import "tailwindcss";` and dark-first theme tokens in `apps/web/src/index.css`.
+      Export `WORKSPACE_ID_REGEX`, `SHA256_HEX_REGEX`, `HKDF_READ_AUTH_INFO`, `LIMITS`, `FrameKind`, and `WsErrorCode`. Add Tailwind v4 `@import "tailwindcss";` and dark-first theme tokens in `apps/web/src/index.css`.
 
 - [ ] **Step 5: Run test to verify it passes**
-  Run: `npm run test -w @collab-ws/shared -- tests/constants.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/shared -- tests/constants.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 6: Commit**
   ```powershell
@@ -116,6 +118,7 @@
 ### Task 2: Binary Wire Protocol Codecs & Browser E2EE + Gzip Crypto Layer
 
 **Files:**
+
 - Create: `packages/shared/src/protocol.ts`
 - Modify: `packages/shared/src/index.ts`
 - Create: `apps/web/src/crypto/e2ee.ts`
@@ -123,6 +126,7 @@
 - Test: `apps/web/tests/crypto/e2ee.test.ts`
 
 **Interfaces:**
+
 - Consumes: `@collab-ws/shared` (`FrameKind`, `WsErrorCode`, `HKDF_READ_AUTH_INFO`, `WORKSPACE_ID_REGEX`)
 - Produces (`packages/shared/src/protocol.ts`):
   - `Opcode`: `{ UPDATE: 0x01, CHECKPOINT: 0x02, AWARENESS: 0x03, SNAPSHOT_CREATE: 0x04 }`
@@ -147,15 +151,15 @@
   - In `apps/web/tests/crypto/e2ee.test.ts`: test `generateWorkspaceSecrets` creates 22-char `workspaceId` and 64-char hex hashes; `deriveReadToken` is deterministic for same `(aesKey, workspaceId)` and differs if `workspaceId` differs; `buildShareUrls` puts `#k` and `#e` strictly in fragment (zero secrets in `pathname` or `search`); `parseShareFragment` yields `editor` when `#k`+`#e` present and `viewer` when only `#k` present; `encryptFrame`/`decryptFrame` roundtrips gzip+AES-GCM and throws on wrong key, wrong `workspaceId`, wrong `frameKind` AAD, or tampered ciphertext.
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/shared -- tests/protocol.test.ts; npm run test -w @collab-ws/web -- tests/crypto/e2ee.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/shared -- tests/protocol.test.ts; npm run test -w @collab-ws/web -- tests/crypto/e2ee.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `packages/shared/src/protocol.ts`, export via `packages/shared/src/index.ts`, and implement `apps/web/src/crypto/e2ee.ts`**
-  Use `DataView` big-endian `uint32`/`uint16` headers in `protocol.ts`. Use `crypto.subtle` (`HKDF`, `AES-GCM`, `SHA-256`) and `CompressionStream("gzip")` / `DecompressionStream("gzip")` with `UTF8("${workspaceId}:${frameKind}")` as AES-GCM `additionalData`.
+      Use `DataView` big-endian `uint32`/`uint16` headers in `protocol.ts`. Use `crypto.subtle` (`HKDF`, `AES-GCM`, `SHA-256`) and `CompressionStream("gzip")` / `DecompressionStream("gzip")` with `UTF8("${workspaceId}:${frameKind}")` as AES-GCM `additionalData`.
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/shared -- tests/protocol.test.ts; npm run test -w @collab-ws/web -- tests/crypto/e2ee.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/shared -- tests/protocol.test.ts; npm run test -w @collab-ws/web -- tests/crypto/e2ee.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -168,11 +172,13 @@
 ### Task 3: `WorkspaceDO` (SQLite, Hibernation Auth, Relay, Compaction, Snapshots, 30-Day Alarm) & Worker Entrypoint
 
 **Files:**
+
 - Create: `apps/worker/src/workspace-do.ts`
 - Create: `apps/worker/src/index.ts`
 - Test: `apps/worker/tests/workspace-do.test.ts`
 
 **Interfaces:**
+
 - Consumes: `@collab-ws/shared` (`LIMITS`, `WORKSPACE_ID_REGEX`, `SHA256_HEX_REGEX`, `Opcode`, binary codecs & control types)
 - Produces:
   - `WorkspaceDO` class extending `DurableObject<Env>`:
@@ -185,7 +191,7 @@
   - Default Worker export `{ fetch(request: Request, env: Env): Promise<Response> }` handling `POST /api/workspaces`, `GET /api/workspaces/:id/ws`, and `env.ASSETS.fetch(request)`.
 
 - [ ] **Step 1: Write failing `workerd` Durable Object & Worker tests** (`apps/worker/tests/workspace-do.test.ts`)
-  Using `env`, `SELF`, `runDurableObjectAlarm`, `evictDurableObject` from `cloudflare:test`:
+      Using `env`, `SELF`, `runDurableObjectAlarm`, `evictDurableObject` from `cloudflare:test`:
   1. `POST /api/workspaces` returns `201` on first create, `409` on duplicate, `400` on invalid `workspaceId`/hash, and enforces Turnstile verification when `TURNSTILE_SECRET_KEY` is bound (mocking global `fetch` for Siteverify).
   2. Uninitialized `GET /api/workspaces/:id/ws` returns `404`.
   3. WS first-frame `auth`: wrong `readToken` closes with `4001`; valid `readToken` without `editToken` gets `auth_ok { role: "viewer" }`; valid `editToken` gets `auth_ok { role: "editor" }`.
@@ -197,8 +203,8 @@
   9. **Snapshots & 30-day Alarm:** Save/list/get/delete snapshots enforcing max `20` and `4 MB` snapshots cap; `await runDurableObjectAlarm(stub)` wipes all SQLite tables (`exists()` becomes `false`).
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/worker -- tests/workspace-do.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/worker -- tests/workspace-do.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/worker/src/workspace-do.ts` and `apps/worker/src/index.ts`**
   - Run `npm run types -w @collab-ws/worker` to generate `worker-configuration.d.ts`.
@@ -209,8 +215,8 @@
   - Emit structured JSON logs (`console.log(JSON.stringify(...))`) logging only 6-char workspaceId prefix, event, role, and byte counts — never tokens or payloads.
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/worker -- tests/workspace-do.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/worker -- tests/workspace-do.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -223,12 +229,14 @@
 ### Task 4: Multi-Document `Y.Doc` Model & AES-GCM Encrypted IndexedDB Offline Store
 
 **Files:**
+
 - Create: `apps/web/src/collab/workspace-doc.ts`
 - Create: `apps/web/src/storage/encrypted-idb.ts`
 - Test: `apps/web/tests/collab/workspace-doc.test.ts`
 - Test: `apps/web/tests/storage/encrypted-idb.test.ts`
 
 **Interfaces:**
+
 - Consumes: `@collab-ws/shared` (`LIMITS`), `apps/web/src/crypto/e2ee.ts` (`encryptFrame`, `decryptFrame`)
 - Produces (`apps/web/src/collab/workspace-doc.ts`):
   - `DocKind`: `"json" | "markdown"`
@@ -254,14 +262,14 @@
   - `apps/web/tests/storage/encrypted-idb.test.ts` (using `fake-indexeddb/auto`): save checkpoint and outbox updates, inspect raw IndexedDB record directly to prove zero plaintext Document strings appear on disk, reload via `load()` with `aesKeyBytes`, and assert wrong `aesKeyBytes` rejects decryption.
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/web -- tests/collab/workspace-doc.test.ts tests/storage/encrypted-idb.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/collab/workspace-doc.test.ts tests/storage/encrypted-idb.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/web/src/collab/workspace-doc.ts` and `apps/web/src/storage/encrypted-idb.ts`**
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/web -- tests/collab/workspace-doc.test.ts tests/storage/encrypted-idb.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/collab/workspace-doc.test.ts tests/storage/encrypted-idb.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -274,10 +282,12 @@
 ### Task 5: `E2EESyncProvider` (Batching, Awareness Throttle, Offline Outbox, Jittered Compaction & Snapshot RPC)
 
 **Files:**
+
 - Create: `apps/web/src/collab/sync-provider.ts`
 - Test: `apps/web/tests/collab/sync-provider.test.ts`
 
 **Interfaces:**
+
 - Consumes: `@collab-ws/shared` (`LIMITS`, binary codecs, control types), `apps/web/src/crypto/e2ee.ts`, `apps/web/src/collab/workspace-doc.ts`, `apps/web/src/storage/encrypted-idb.ts`
 - Produces (`apps/web/src/collab/sync-provider.ts`):
   - `ConnectionStatus`: `"local" | "connecting" | "synced" | "syncing" | "offline" | "error"`
@@ -293,7 +303,7 @@
     - `on(event, listener)` / `off(event, listener)`
 
 - [ ] **Step 1: Write failing tests** (`apps/web/tests/collab/sync-provider.test.ts`)
-  Using fake timers and an in-memory relay WebSocket pair:
+      Using fake timers and an in-memory relay WebSocket pair:
   1. Rapid local `Y.Text` inserts within `100 ms` are merged via `Y.mergeUpdates` and sent as **one** encrypted `0x01` frame; dispatching `visibilitychange` (`hidden`) flushes pending edits immediately.
   2. Awareness updates are throttled to `200 ms` intervals.
   3. Two `E2EESyncProvider` instances with identical `WorkspaceSecrets` converge across JSON & Markdown edits and receive peer awareness states.
@@ -302,15 +312,15 @@
   6. Viewer role (`secrets.role === "viewer"`) drops local outgoing `0x01` / compaction / snapshot-create writes cleanly.
 
 - [ ] **Step 2: Run test to verify it fails**
-  Run: `npm run test -w @collab-ws/web -- tests/collab/sync-provider.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/collab/sync-provider.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/web/src/collab/sync-provider.ts`**
-  Include `25s` `"ping"` heartbeat matching `WorkspaceDO` auto-response, exponential backoff reconnect (`1s` -> `30s`), `0–2000ms` compaction jitter, and `pagehide`/`visibilitychange` flush listeners.
+      Include `25s` `"ping"` heartbeat matching `WorkspaceDO` auto-response, exponential backoff reconnect (`1s` -> `30s`), `0–2000ms` compaction jitter, and `pagehide`/`visibilitychange` flush listeners.
 
 - [ ] **Step 4: Run test to verify it passes**
-  Run: `npm run test -w @collab-ws/web -- tests/collab/sync-provider.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/collab/sync-provider.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -323,12 +333,14 @@
 ### Task 6: JSON Core Operations & `jsonc-parser` Minimal Source-Offset `Y.Text` Patcher
 
 **Files:**
+
 - Create: `apps/web/src/json/json-ops.ts`
 - Create: `apps/web/src/json/json-patch.ts`
 - Test: `apps/web/tests/json/json-ops.test.ts`
 - Test: `apps/web/tests/json/json-patch.test.ts`
 
 **Interfaces:**
+
 - Produces (`apps/web/src/json/json-ops.ts`):
   - `formatJson(source: string, indent?: 2 | 4): { ok: true; text: string } | { ok: false; error: string }`
   - `minifyJson(source: string): { ok: true; text: string } | { ok: false; error: string }`
@@ -348,14 +360,14 @@
   - `apps/web/tests/json/json-patch.test.ts`: verify `editValueAtPath`, `renameKeyAtPath`, `insertAtPath`, `deleteAtPath` produce minimal `jsonc-parser` offset edits on `Y.Text`; verify concurrent Code-view edit to `"meta.author"` and Tree-view edit to `"items[0].price"` in two synced `Y.Doc`s merge cleanly without clobbering each other; verify broken JSON returns `false` without throwing or mutating `Y.Text`.
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/web -- tests/json/json-ops.test.ts tests/json/json-patch.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/json/json-ops.test.ts tests/json/json-patch.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/web/src/json/json-ops.ts` and `apps/web/src/json/json-patch.ts`**
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/web -- tests/json/json-ops.test.ts tests/json/json-patch.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/json/json-ops.test.ts tests/json/json-patch.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -368,6 +380,7 @@
 ### Task 7: JSON Query (`@jsonquerylang/jsonquery`), Schema Validation (`ajv`) & Semantic Compare (`jsondiffpatch`)
 
 **Files:**
+
 - Create: `apps/web/src/json/json-query.ts`
 - Create: `apps/web/src/json/json-schema.ts`
 - Create: `apps/web/src/json/json-diff.ts`
@@ -376,6 +389,7 @@
 - Test: `apps/web/tests/json/json-diff.test.ts`
 
 **Interfaces:**
+
 - Consumes: `apps/web/src/json/json-patch.ts` (`JsonPath`, `editValueAtPath`, `insertAtPath`, `deleteAtPath`)
 - Produces (`apps/web/src/json/json-query.ts`):
   - `QueryResult`: `{ ok: true; value: unknown; formatted: string; itemCount: number; durationMs: number } | { ok: false; error: string; durationMs: number }`
@@ -395,14 +409,14 @@
   - `apps/web/tests/json/json-diff.test.ts`: identical JSON with different whitespace/key order reports 0 diffs; added/removed/modified paths produce `DiffEntry[]`; `applyDiffEntryToTarget` patches `Y.Text` cleanly per path.
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/web -- tests/json/json-query.test.ts tests/json/json-schema.test.ts tests/json/json-diff.test.ts`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/json/json-query.test.ts tests/json/json-schema.test.ts tests/json/json-diff.test.ts`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/web/src/json/json-query.ts`, `apps/web/src/json/json-schema.ts`, and `apps/web/src/json/json-diff.ts`**
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/web -- tests/json/json-query.test.ts tests/json/json-schema.test.ts tests/json/json-diff.test.ts`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/json/json-query.test.ts tests/json/json-schema.test.ts tests/json/json-diff.test.ts`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -415,6 +429,7 @@
 ### Task 8: JSON Workbench UI (CodeMirror 6 + Live Cursors, Two-Way Tree & Table Views, Query/Schema Drawers & Compare View)
 
 **Files:**
+
 - Create: `apps/web/src/components/CodeEditorPane.tsx`
 - Create: `apps/web/src/components/json/JsonWorkbench.tsx`
 - Create: `apps/web/src/components/json/JsonTreeView.tsx`
@@ -425,6 +440,7 @@
 - Test: `apps/web/tests/components/json-workbench.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `apps/web/src/json/*`, `apps/web/src/collab/workspace-doc.ts`, `y-protocols/awareness`
 - Produces:
   - `CodeEditorPane` (`ytext`, `awareness`, `language: "json" | "markdown"`, `readOnly`, `diagnostics`, `theme`, `onViewReady`)
@@ -439,15 +455,15 @@
   5. When `readOnly={true}` (Viewer mode), Tree/Table inline editors and Format/Minify/Repair/Replace buttons are disabled, while View switching, Query execution, and Copy/Download remain active.
 
 - [ ] **Step 2: Run test to verify it fails**
-  Run: `npm run test -w @collab-ws/web -- tests/components/json-workbench.test.tsx`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/components/json-workbench.test.tsx`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `CodeEditorPane.tsx` and `apps/web/src/components/json/*`**
-  Use `@codemirror/lint` for inline JSON syntax + AJV schema diagnostics and `y-codemirror.next` (`yCollab(ytext, awareness)`) for live cursors.
+      Use `@codemirror/lint` for inline JSON syntax + AJV schema diagnostics and `y-codemirror.next` (`yCollab(ytext, awareness)`) for live cursors.
 
 - [ ] **Step 4: Run test to verify it passes**
-  Run: `npm run test -w @collab-ws/web -- tests/components/json-workbench.test.tsx`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/components/json-workbench.test.tsx`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -460,6 +476,7 @@
 ### Task 9: Markdown Engine (Unified/GFM/KaTeX/Sanitize/Shiki/Mermaid), Export & StackEdit-Style Workbench UI
 
 **Files:**
+
 - Create: `apps/web/src/markdown/pipeline.ts`
 - Create: `apps/web/src/markdown/export.ts`
 - Create: `apps/web/src/components/markdown/MarkdownWorkbench.tsx`
@@ -467,6 +484,7 @@
 - Test: `apps/web/tests/components/markdown-workbench.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `apps/web/src/components/CodeEditorPane.tsx`
 - Produces (`apps/web/src/markdown/pipeline.ts`):
   - `TocHeading`: `{ id: string; depth: number; text: string; line: number }`
@@ -484,15 +502,15 @@
   - `apps/web/tests/components/markdown-workbench.test.tsx`: renders `Split` mode by default, switches `Split` / `Edit` / `Preview`, toggles Outline/TOC drawer, and disables formatting toolbar buttons when `readOnly={true}`.
 
 - [ ] **Step 2: Run tests to verify they fail**
-  Run: `npm run test -w @collab-ws/web -- tests/markdown/pipeline.test.ts tests/components/markdown-workbench.test.tsx`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/markdown/pipeline.test.ts tests/components/markdown-workbench.test.tsx`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement `apps/web/src/markdown/pipeline.ts`, `apps/web/src/markdown/export.ts`, and `apps/web/src/components/markdown/MarkdownWorkbench.tsx`**
-  Lazy-load `shiki` and `mermaid` cleanly, catch Mermaid parse errors per diagram block with an inline fallback card, and wire proportional line-mapped scroll sync between CodeMirror and the preview container.
+      Lazy-load `shiki` and `mermaid` cleanly, catch Mermaid parse errors per diagram block with an inline fallback card, and wire proportional line-mapped scroll sync between CodeMirror and the preview container.
 
 - [ ] **Step 4: Run tests to verify they pass**
-  Run: `npm run test -w @collab-ws/web -- tests/markdown/pipeline.test.ts tests/components/markdown-workbench.test.tsx`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/markdown/pipeline.test.ts tests/components/markdown-workbench.test.tsx`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -505,6 +523,7 @@
 ### Task 10: Workspace Shell, Resizable Split Panes, `/` Local Scratchpad -> Live Share Promotion, Modals & Command Palette
 
 **Files:**
+
 - Create: `apps/web/src/components/HeaderBar.tsx`
 - Create: `apps/web/src/components/FileSidebar.tsx`
 - Create: `apps/web/src/components/ShareModal.tsx`
@@ -516,6 +535,7 @@
 - Test: `apps/web/tests/components/app-shell.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `apps/web/src/crypto/e2ee.ts`, `apps/web/src/storage/encrypted-idb.ts`, `apps/web/src/collab/workspace-doc.ts`, `apps/web/src/collab/sync-provider.ts`, `apps/web/src/components/json/*`, `apps/web/src/components/markdown/*`
 - Produces: Complete `/` scratchpad and `/w/<id>#k=...` live collaborative workbench entrypoints.
 
@@ -527,15 +547,15 @@
   5. `StorageMeter` displays warning state at `>= 87.5%` (`3.5 MB / 4 MB`).
 
 - [ ] **Step 2: Run test to verify it fails**
-  Run: `npm run test -w @collab-ws/web -- tests/components/app-shell.test.tsx`
-  Expected: FAIL.
+      Run: `npm run test -w @collab-ws/web -- tests/components/app-shell.test.tsx`
+      Expected: FAIL.
 
 - [ ] **Step 3: Implement shell components, modals, `apps/web/src/App.tsx`, and `apps/web/src/main.tsx`**
-  Include `react-resizable-panels` for Sidebar + 1–2 Panes + bottom Drawer, explicit E2EE info popover, Collaborator avatar pills + display name persistence, and Print-PDF `@media print` rules.
+      Include `react-resizable-panels` for Sidebar + 1–2 Panes + bottom Drawer, explicit E2EE info popover, Collaborator avatar pills + display name persistence, and Print-PDF `@media print` rules.
 
 - [ ] **Step 4: Run test to verify it passes**
-  Run: `npm run test -w @collab-ws/web -- tests/components/app-shell.test.tsx`
-  Expected: PASS.
+      Run: `npm run test -w @collab-ws/web -- tests/components/app-shell.test.tsx`
+      Expected: PASS.
 
 - [ ] **Step 5: Commit**
   ```powershell
@@ -548,25 +568,29 @@
 ### Task 11: Full-Stack Integration & Verification Suite
 
 **Files:**
+
 - Create: `apps/worker/tests/collab-e2e.test.ts`
 
 **Interfaces:**
+
 - Exercises: `apps/worker/src/index.ts`, `apps/worker/src/workspace-do.ts`, `packages/shared/src/protocol.ts`, `apps/web/src/crypto/e2ee.ts`, `apps/web/src/collab/workspace-doc.ts`, `apps/web/src/collab/sync-provider.ts`.
 
 - [ ] **Step 1: Write end-to-end encrypted multi-client integration test** (`apps/worker/tests/collab-e2e.test.ts`)
-  Run inside `workerd` (`@cloudflare/vitest-plugin`) using `SELF.fetch`:
+      Run inside `workerd` (`@cloudflare/vitest-plugin`) using `SELF.fetch`:
   1. Client A generates secrets and creates workspace via `POST /api/workspaces`.
   2. Client A connects via `GET /api/workspaces/:id/ws` with Editor link (`#k` + `#e`) and edits both a `.json` and a `.md` Document.
   3. Client B joins via Viewer link (`#k` only), receives encrypted checkpoint/updates, decrypts them, and converges to identical JSON & Markdown text.
   4. Client B attempts an edit -> blocked locally and by DO (`FORBIDDEN_READ_ONLY`); Client A goes offline, edits, reconnects, and flushes outbox; Client A saves and restores a Snapshot.
 
 - [ ] **Step 2: Run full monorepo test suite, typecheck, and Vite production build**
-  Run:
+      Run:
+
   ```powershell
   npm test
   npm run typecheck
   npm run build
   ```
+
   Expected: All `shared`, `web`, and `worker` tests PASS, zero TypeScript errors across workspaces, and production SPA bundle builds into `apps/web/dist`.
 
 - [ ] **Step 3: Commit**
@@ -580,22 +604,25 @@
 ### Task 12: Cloudflare Free Subdomain Deployment Readiness & Documentation
 
 **Files:**
+
 - Modify: `apps/worker/wrangler.jsonc`
 - Modify: `apps/web/vite.config.ts` (verify manual chunk splitting for `shiki`, `mermaid`, `katex`)
 - Modify: `README.md`
 
 - [ ] **Step 1: Audit `apps/worker/wrangler.jsonc` and `apps/web/vite.config.ts`**
-  Confirm `apps/worker/wrangler.jsonc` includes `compatibility_date: "2026-12-13"`, `observability.enabled: true`, `observability.traces.enabled: true`, `new_sqlite_classes: ["WorkspaceDO"]`, `assets: { directory: "../web/dist", not_found_handling: "single-page-application", binding: "ASSETS" }`, and the commented custom-subdomain `routes` example. Confirm `apps/web/vite.config.ts` splits heavy async visualization bundles (`mermaid`, `shiki`, `katex`).
+      Confirm `apps/worker/wrangler.jsonc` includes `compatibility_date: "2026-12-13"`, `observability.enabled: true`, `observability.traces.enabled: true`, `new_sqlite_classes: ["WorkspaceDO"]`, `assets: { directory: "../web/dist", not_found_handling: "single-page-application", binding: "ASSETS" }`, and the commented custom-subdomain `routes` example. Confirm `apps/web/vite.config.ts` splits heavy async visualization bundles (`mermaid`, `shiki`, `katex`).
 
 - [ ] **Step 2: Update `README.md` with setup, testing, and Cloudflare deployment guide**
-  Document `npm run dev`, `npm test`, `npm run deploy` (`*.workers.dev`), enabling a custom subdomain route on a Cloudflare zone, and optional `TURNSTILE_SECRET_KEY` / `VITE_TURNSTILE_SITE_KEY` setup.
+      Document `npm run dev`, `npm test`, `npm run deploy` (`*.workers.dev`), enabling a custom subdomain route on a Cloudflare zone, and optional `TURNSTILE_SECRET_KEY` / `VITE_TURNSTILE_SITE_KEY` setup.
 
 - [ ] **Step 3: Verify build and Wrangler dry-run**
-  Run:
+      Run:
+
   ```powershell
   npm run build
   npm exec -w @collab-ws/worker -- wrangler deploy --dry-run
   ```
+
   Expected: Build and dry-run bundle succeed without errors or missing bindings.
 
 - [ ] **Step 4: Commit**

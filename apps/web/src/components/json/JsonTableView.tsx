@@ -39,12 +39,7 @@ interface TableSource {
 
 function formatPathLabel(path: JsonPath): string {
   if (path.length === 0) return "$ (root)";
-  return (
-    "$" +
-    path
-      .map((seg) => (typeof seg === "number" ? `[${seg}]` : `.${seg}`))
-      .join("")
-  );
+  return "$" + path.map((seg) => (typeof seg === "number" ? `[${seg}]` : `.${seg}`)).join("");
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -160,11 +155,7 @@ function formatCellValue(value: unknown): string {
   return String(value);
 }
 
-export function JsonTableView({
-  sourceText,
-  ytext,
-  readOnly = false,
-}: JsonTableViewProps) {
+export function JsonTableView({ sourceText, ytext, readOnly = false }: JsonTableViewProps) {
   const [selectedSourceId, setSelectedSourceId] = useState<string>("");
   const [filterText, setFilterText] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
@@ -237,8 +228,8 @@ export function JsonTableView({
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
               Invalid JSON ({parsed.parseErrors.length || 1} syntax issue
-              {parsed.parseErrors.length === 1 ? "" : "s"}). Table view is paused
-              non-destructively so your source text stays intact.
+              {parsed.parseErrors.length === 1 ? "" : "s"}). Table view is paused non-destructively
+              so your source text stays intact.
             </span>
           </div>
           <button
@@ -252,9 +243,7 @@ export function JsonTableView({
           </button>
         </div>
         {repairError && (
-          <p className="text-xs text-red-400">
-            Could not automatically repair JSON: {repairError}
-          </p>
+          <p className="text-xs text-red-400">Could not automatically repair JSON: {repairError}</p>
         )}
       </div>
     );
@@ -263,7 +252,8 @@ export function JsonTableView({
   if (!activeSource) {
     return (
       <div className="flex h-full items-center justify-center p-6 text-xs text-[var(--text-muted)]">
-        No tabular data detected in this JSON document. Switch to Code or Tree view to edit primitive roots.
+        No tabular data detected in this JSON document. Switch to Code or Tree view to edit
+        primitive roots.
       </div>
     );
   }
@@ -399,17 +389,12 @@ export function JsonTableView({
                 </td>
                 {activeSource.columns.map((col) => {
                   const cellVal = Object.hasOwn(row.cells, col) ? row.cells[col] : undefined;
-                  const isEditing =
-                    editingCell?.rowKey === row.rowKey && editingCell?.col === col;
+                  const isEditing = editingCell?.rowKey === row.rowKey && editingCell?.col === col;
                   const canEditCell =
-                    !readOnly &&
-                    !(activeSource.kind === "flat-object" && col === "key");
+                    !readOnly && !(activeSource.kind === "flat-object" && col === "key");
 
                   return (
-                    <td
-                      key={col}
-                      className="border-r border-[var(--border-subtle)] px-2.5 py-1.5"
-                    >
+                    <td key={col} className="border-r border-[var(--border-subtle)] px-2.5 py-1.5">
                       {isEditing ? (
                         <input
                           type="text"
@@ -440,9 +425,7 @@ export function JsonTableView({
                           className="w-full truncate rounded px-1 py-0.5 text-left hover:bg-[var(--bg-elevated)] disabled:cursor-default disabled:hover:bg-transparent"
                         >
                           {formatCellValue(cellVal) || (
-                            <span className="italic text-[var(--text-muted)]">
-                              empty
-                            </span>
+                            <span className="italic text-[var(--text-muted)]">empty</span>
                           )}
                         </button>
                       )}

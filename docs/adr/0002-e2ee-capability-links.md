@@ -9,6 +9,7 @@ Software engineers frequently paste sensitive API responses, schemas, configurat
 ## Decision
 
 Workspaces use capability Share Links where secrets stay strictly in the URL `#fragment` (never transmitted in HTTP paths, query strings, `Referer` headers, or logs):
+
 - Editor Link: `/w/<workspaceId>#k=<base64url(aesKey256)>&e=<base64url(editToken256)>`
 - Viewer Link: `/w/<workspaceId>#k=<base64url(aesKey256)>`
 

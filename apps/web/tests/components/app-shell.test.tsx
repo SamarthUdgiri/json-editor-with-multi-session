@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { LIMITS, Opcode, encodeAwarenessFrame } from "@collab-ws/shared";
+import { LIMITS, encodeAwarenessFrame } from "@collab-ws/shared";
 import * as Y from "yjs";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { encryptFrame, generateWorkspaceSecrets } from "../../src/crypto/e2ee";
@@ -190,7 +190,9 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     });
 
     // Share modal opens with the new capability links
-    expect(screen.getByRole("dialog", { name: /share end-to-end encrypted workspace/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: /share end-to-end encrypted workspace/i }),
+    ).toBeInTheDocument();
 
     // Regression: history.replaceState must NOT cause hydration effect to recreate wsFactory
     expect(wsFactory).toHaveBeenCalledTimes(1);
@@ -203,8 +205,12 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     const editorInput = screen.getByLabelText("Editor share link") as HTMLInputElement;
     const viewerInput = screen.getByLabelText("View-only share link") as HTMLInputElement;
 
-    expect(editorInput.value).toContain(`/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`);
-    expect(viewerInput.value).toBe(`${window.location.origin}/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`);
+    expect(editorInput.value).toContain(
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}&e=${secrets.editToken}`,
+    );
+    expect(viewerInput.value).toBe(
+      `${window.location.origin}/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`,
+    );
     expect(viewerInput.value).not.toContain("&e=");
     expect(screen.getByText(/never send url fragments/i)).toBeInTheDocument();
 
@@ -259,11 +265,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
 
   it("hydrates /w/<id>#k=... view-only link in Read-Only mode without edit token", async () => {
     const secrets = await generateWorkspaceSecrets();
-    window.history.replaceState(
-      null,
-      "",
-      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`,
-    );
+    window.history.replaceState(null, "", `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`);
 
     render(<App wsFactory={() => new MockWebSocket("viewer") as unknown as WebSocket} />);
 
@@ -293,7 +295,9 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     fireEvent.change(nameInput, { target: { value: "Grace Hopper" } });
     fireEvent.keyDown(nameInput, { key: "Enter" });
 
-    expect(screen.getByRole("button", { name: /edit display name/i })).toHaveTextContent("Grace Hopper");
+    expect(screen.getByRole("button", { name: /edit display name/i })).toHaveTextContent(
+      "Grace Hopper",
+    );
     expect(window.localStorage.getItem("collab-ws:displayName")).toBe("Grace Hopper");
     expect(wsFactory).toHaveBeenCalledTimes(1);
   });
@@ -424,11 +428,16 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     vi.stubGlobal("fetch", fetchMock);
 
     let capturedCallback: ((token: string) => void) | undefined;
-    const renderMock = vi.fn((_el: HTMLElement | string, opts: { sitekey: string; action?: string; callback: (token: string) => void }) => {
-      capturedCallback = opts.callback;
-      queueMicrotask(() => opts.callback("turnstile-token-1"));
-      return "widget-1";
-    });
+    const renderMock = vi.fn(
+      (
+        _el: HTMLElement | string,
+        opts: { sitekey: string; action?: string; callback: (token: string) => void },
+      ) => {
+        capturedCallback = opts.callback;
+        queueMicrotask(() => opts.callback("turnstile-token-1"));
+        return "widget-1";
+      },
+    );
     const resetMock = vi.fn();
     window.turnstile = {
       render: renderMock,
@@ -438,9 +447,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
 
     render(<App wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket} />);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /create & share live workspace/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /create & share live workspace/i }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -512,7 +519,10 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     const wireFrame = encodeAwarenessFrame(encrypted);
     capturedWs!.onmessage?.(
       new MessageEvent("message", {
-        data: wireFrame.buffer.slice(wireFrame.byteOffset, wireFrame.byteOffset + wireFrame.byteLength),
+        data: wireFrame.buffer.slice(
+          wireFrame.byteOffset,
+          wireFrame.byteOffset + wireFrame.byteLength,
+        ),
       }),
     );
 
@@ -665,11 +675,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
 
   it("displays ended-session notice when a remote peer terminates the workspace", async () => {
     const secrets = await generateWorkspaceSecrets();
-    window.history.replaceState(
-      null,
-      "",
-      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`,
-    );
+    window.history.replaceState(null, "", `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`);
 
     let capturedWs: MockWebSocket | null = null;
     render(
@@ -715,10 +721,14 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     // Markdown split pane: editor only on left, formatted preview only on right (no toolbar)
     expect(within(pane1).getByTestId("markdown-editor-pane")).toBeInTheDocument();
     expect(within(pane1).queryByTestId("markdown-preview-pane")).not.toBeInTheDocument();
-    expect(within(pane1).queryByRole("group", { name: /markdown view mode/i })).not.toBeInTheDocument();
+    expect(
+      within(pane1).queryByRole("group", { name: /markdown view mode/i }),
+    ).not.toBeInTheDocument();
     expect(within(pane2).getByTestId("markdown-preview-pane")).toBeInTheDocument();
     expect(within(pane2).queryByTestId("markdown-editor-pane")).not.toBeInTheDocument();
-    expect(within(pane2).queryByRole("toolbar", { name: /markdown formatting/i })).not.toBeInTheDocument();
+    expect(
+      within(pane2).queryByRole("toolbar", { name: /markdown formatting/i }),
+    ).not.toBeInTheDocument();
 
     // Closing pane 2 exits split view
     fireEvent.click(screen.getByRole("button", { name: /close pane 2/i }));

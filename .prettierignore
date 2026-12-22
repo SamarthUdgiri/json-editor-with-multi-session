@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+.vite/
+coverage/
+package-lock.json
+apps/worker/worker-configuration.d.ts

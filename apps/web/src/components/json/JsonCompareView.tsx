@@ -7,10 +7,7 @@ import {
   type CompareJsonResult,
   type DiffEntry,
 } from "../../json/json-diff";
-import {
-  createJsonDiffClient,
-  type JsonDiffClient,
-} from "../../json/json-diff-worker-client";
+import { createJsonDiffClient, type JsonDiffClient } from "../../json/json-diff-worker-client";
 import type { JsonPath } from "../../json/json-patch";
 
 export interface JsonCompareViewProps {
@@ -23,12 +20,7 @@ const PASTE_MODE_VALUE = "__paste__";
 
 function formatPath(path: JsonPath): string {
   if (path.length === 0) return "$";
-  return (
-    "$" +
-    path
-      .map((seg) => (typeof seg === "number" ? `[${seg}]` : `.${seg}`))
-      .join("")
-  );
+  return "$" + path.map((seg) => (typeof seg === "number" ? `[${seg}]` : `.${seg}`)).join("");
 }
 
 function formatPreviewValue(val: unknown): string {
@@ -48,9 +40,7 @@ export function JsonCompareView({
     () => workspaceDoc.getDocumentText(leftDocId)?.toString() ?? "",
   );
   const [targetSelection, setTargetSelection] = useState<string>(() => {
-    const other = workspaceDoc
-      .listDocuments()
-      .find((d) => d.kind === "json" && d.id !== leftDocId);
+    const other = workspaceDoc.listDocuments().find((d) => d.kind === "json" && d.id !== leftDocId);
     return other ? other.id : PASTE_MODE_VALUE;
   });
   const [pastedJson, setPastedJson] = useState<string>("{}");
@@ -75,18 +65,14 @@ export function JsonCompareView({
 
   useEffect(() => {
     const syncTexts = (): void => {
-      const jsonDocs = workspaceDoc
-        .listDocuments()
-        .filter((d) => d.kind === "json");
+      const jsonDocs = workspaceDoc.listDocuments().filter((d) => d.kind === "json");
       setDocs(jsonDocs);
       setLeftText(workspaceDoc.getDocumentText(leftDocId)?.toString() ?? "");
 
       if (targetSelection !== PASTE_MODE_VALUE) {
         const targetExists = jsonDocs.some((d) => d.id === targetSelection);
         if (targetExists) {
-          setRightDocText(
-            workspaceDoc.getDocumentText(targetSelection)?.toString() ?? "",
-          );
+          setRightDocText(workspaceDoc.getDocumentText(targetSelection)?.toString() ?? "");
         }
       }
     };
@@ -98,15 +84,11 @@ export function JsonCompareView({
     };
   }, [workspaceDoc, leftDocId, targetSelection]);
 
-  const rightText =
-    targetSelection === PASTE_MODE_VALUE ? pastedJson : rightDocText;
+  const rightText = targetSelection === PASTE_MODE_VALUE ? pastedJson : rightDocText;
 
   const hasWebWorker = typeof Worker !== "undefined";
   const syncComparison = useMemo<CompareJsonResult | null>(
-    () =>
-      hasWebWorker
-        ? null
-        : compareJsonDocuments(leftText, rightText, { ignoreKeyOrder }),
+    () => (hasWebWorker ? null : compareJsonDocuments(leftText, rightText, { ignoreKeyOrder })),
     [hasWebWorker, leftText, rightText, ignoreKeyOrder],
   );
 
@@ -115,14 +97,16 @@ export function JsonCompareView({
       return;
     }
     const controller = new AbortController();
-    void diffClientRef.current!.compare(leftText, rightText, {
-      ignoreKeyOrder,
-      signal: controller.signal,
-    }).then((res) => {
-      if (!controller.signal.aborted) {
-        setComparison(res);
-      }
-    });
+    void diffClientRef
+      .current!.compare(leftText, rightText, {
+        ignoreKeyOrder,
+        signal: controller.signal,
+      })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setComparison(res);
+        }
+      });
     return () => {
       controller.abort();
     };
@@ -130,8 +114,7 @@ export function JsonCompareView({
 
   const activeComparison = syncComparison ?? comparison;
   const entries = activeComparison.ok ? activeComparison.entries : [];
-  const safeActiveIndex =
-    entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
+  const safeActiveIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
 
   const handleApply = (entry: DiffEntry): void => {
     if (readOnly) return;
@@ -191,17 +174,13 @@ export function JsonCompareView({
 
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-[11px] text-[var(--text-muted)]">
-            {entries.length === 0
-              ? "0 diffs"
-              : `${safeActiveIndex + 1} / ${entries.length} diffs`}
+            {entries.length === 0 ? "0 diffs" : `${safeActiveIndex + 1} / ${entries.length} diffs`}
           </span>
           <button
             type="button"
             aria-label="Previous diff"
             disabled={entries.length === 0}
-            onClick={() =>
-              setActiveIndex((i) => (i - 1 + entries.length) % entries.length)
-            }
+            onClick={() => setActiveIndex((i) => (i - 1 + entries.length) % entries.length)}
             className="rounded border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
           >
             <ChevronUp className="h-3.5 w-3.5" />
@@ -244,9 +223,7 @@ export function JsonCompareView({
             Cannot compare: {activeComparison.error}
           </div>
         ) : entries.length === 0 ? (
-          <div className="p-2 text-emerald-300">
-            Documents are semantically identical.
-          </div>
+          <div className="p-2 text-emerald-300">Documents are semantically identical.</div>
         ) : (
           <ul className="space-y-1.5">
             {entries.map((entry, idx) => {

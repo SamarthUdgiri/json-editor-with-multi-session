@@ -25,10 +25,7 @@ import {
   repairJson,
   sortJsonKeys,
 } from "../../json/json-ops";
-import {
-  type SchemaDiagnostic,
-  type SchemaValidationResult,
-} from "../../json/json-schema";
+import { type SchemaDiagnostic, type SchemaValidationResult } from "../../json/json-schema";
 import {
   createSchemaValidationClient,
   type SchemaValidationClient,
@@ -85,13 +82,9 @@ export function JsonWorkbench({
   const [internalDrawer, setInternalDrawer] = useState<JsonDrawerTab>(null);
   const [indent, setIndent] = useState<2 | 4>(2);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
-  const [sourceText, setSourceText] = useState<string>(
-    () => ytext?.toString() ?? "",
-  );
+  const [sourceText, setSourceText] = useState<string>(() => ytext?.toString() ?? "");
   const [docName, setDocName] = useState<string>(
-    () =>
-      workspaceDoc.listDocuments().find((d) => d.id === docId)?.name ??
-      "document.json",
+    () => workspaceDoc.listDocuments().find((d) => d.id === docId)?.name ?? "document.json",
   );
   const [toolbarNotice, setToolbarNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -100,10 +93,9 @@ export function JsonWorkbench({
   );
   const [schemaText, setSchemaText] = useState<string>(() => {
     const id = workspaceDoc.getSchemaDocId(docId);
-    return id ? workspaceDoc.getDocumentText(id)?.toString() ?? "" : "";
+    return id ? (workspaceDoc.getDocumentText(id)?.toString() ?? "") : "";
   });
-  const [schemaValidation, setSchemaValidation] =
-    useState<SchemaValidationResult | null>(null);
+  const [schemaValidation, setSchemaValidation] = useState<SchemaValidationResult | null>(null);
 
   const schemaDiagnostics = useMemo<SchemaDiagnostic[]>(
     () => (schemaValidation?.ok ? schemaValidation.diagnostics : []),
@@ -122,8 +114,7 @@ export function JsonWorkbench({
     };
   }, []);
 
-  const currentDrawer =
-    activeDrawer !== undefined ? activeDrawer : internalDrawer;
+  const currentDrawer = activeDrawer !== undefined ? activeDrawer : internalDrawer;
 
   const setDrawer = (next: JsonDrawerTab): void => {
     const toggled = currentDrawer === next ? null : next;
@@ -198,13 +189,15 @@ export function JsonWorkbench({
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void schemaClientRef.current!.validate(sourceText, schemaText, {
-        signal: controller.signal,
-      }).then((res) => {
-        if (!controller.signal.aborted) {
-          setSchemaValidation(res);
-        }
-      });
+      void schemaClientRef
+        .current!.validate(sourceText, schemaText, {
+          signal: controller.signal,
+        })
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setSchemaValidation(res);
+          }
+        });
     }, 250);
 
     return () => {
@@ -363,9 +356,7 @@ export function JsonWorkbench({
               type="button"
               disabled={readOnly}
               onClick={() =>
-                runTextTransform(() =>
-                  sortJsonKeys(sourceText, sortDirection, indent),
-                )
+                runTextTransform(() => sortJsonKeys(sourceText, sortDirection, indent))
               }
               className="inline-flex items-center gap-1 px-2 py-1 text-xs hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -376,9 +367,7 @@ export function JsonWorkbench({
               aria-label="Sort direction"
               disabled={readOnly}
               value={sortDirection}
-              onChange={(e) =>
-                setSortDirection(e.target.value === "desc" ? "desc" : "asc")
-              }
+              onChange={(e) => setSortDirection(e.target.value === "desc" ? "desc" : "asc")}
               className="border-l border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 py-1 text-[11px] text-[var(--text-secondary)] disabled:opacity-40"
             >
               <option value="asc">Asc</option>
@@ -493,11 +482,7 @@ export function JsonWorkbench({
           />
         )}
         {viewMode === "table" && (
-          <JsonTableView
-            sourceText={sourceText}
-            ytext={ytext}
-            readOnly={readOnly}
-          />
+          <JsonTableView sourceText={sourceText} ytext={ytext} readOnly={readOnly} />
         )}
       </div>
 
@@ -524,11 +509,7 @@ export function JsonWorkbench({
             />
           )}
           {currentDrawer === "compare" && (
-            <JsonCompareView
-              workspaceDoc={workspaceDoc}
-              leftDocId={docId}
-              readOnly={readOnly}
-            />
+            <JsonCompareView workspaceDoc={workspaceDoc} leftDocId={docId} readOnly={readOnly} />
           )}
         </div>
       )}

@@ -8,6 +8,9 @@ Zero-knowledge, end-to-end encrypted real-time collaborative workbench for `.jso
 .
 ├── package.json                        # Root npm workspaces ("packages/*", "apps/*")
 ├── tsconfig.base.json                  # Shared strict TypeScript configuration
+├── eslint.config.mjs                   # Root ESLint flat config (workspace-scoped globals)
+├── .prettierrc.json                    # Shared Prettier formatting rules
+├── .fallowrc.json                      # Fallow dead-code, duplication & complexity config
 ├── packages/
 │   └── shared/                         # @collab-ws/shared — wire protocol & guardrail constants
 └── apps/
@@ -73,6 +76,31 @@ Verify the Worker + Static Assets bundle without uploading:
 
 ```bash
 npm exec -w @collab-ws/worker -- wrangler deploy --dry-run
+```
+
+## Linting, Formatting & Static Analysis
+
+Root tooling runs across all three workspaces while keeping `packages/shared` zero-dependency and preserving per-workspace runtime globals (`shared` Node, `web` browser/worker + React 19 hooks/refresh, `worker` serviceworker). Generated `apps/worker/worker-configuration.d.ts` is ignored by all three tools.
+
+Check or fix ESLint rules (`eslint.config.mjs`):
+
+```bash
+npm run lint
+npm run lint:fix
+```
+
+Check or apply Prettier formatting (`.prettierrc.json` / `.prettierignore`):
+
+```bash
+npm run format:check
+npm run format
+```
+
+Run Fallow static analysis (`.fallowrc.json`) for dead code, unused/unlisted dependencies, duplication, and complexity hotspots:
+
+```bash
+npm run fallow
+npx fallow audit --base main   # Check only newly introduced issues on a branch
 ```
 
 ## Deploying to Cloudflare (`*.workers.dev`)

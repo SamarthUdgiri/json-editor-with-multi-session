@@ -282,16 +282,16 @@ export function HeaderBar({
                 <span>Zero-Knowledge End-to-End Encryption</span>
               </div>
               <p className="leading-relaxed text-[var(--text-secondary)]">
-                All document contents, metadata, snapshots, and live cursors are
-                compressed and encrypted in your browser using{" "}
-                <strong className="text-[var(--text-primary)]">AES-256-GCM</strong>{" "}
-                before leaving your device.
+                All document contents, metadata, snapshots, and live cursors are compressed and
+                encrypted in your browser using{" "}
+                <strong className="text-[var(--text-primary)]">AES-256-GCM</strong> before leaving
+                your device.
               </p>
               <p className="mt-1.5 leading-relaxed text-[var(--text-secondary)]">
                 The encryption key (<code className="text-[var(--accent-primary)]">#k</code>) and
-                edit token (<code className="text-[var(--accent-primary)]">#e</code>) stay solely
-                in the URL <code className="text-[var(--text-primary)]">#fragment</code> and are
-                never sent to Cloudflare servers.
+                edit token (<code className="text-[var(--accent-primary)]">#e</code>) stay solely in
+                the URL <code className="text-[var(--text-primary)]">#fragment</code> and are never
+                sent to Cloudflare servers.
               </p>
               <div className="mt-2 flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
                 <span>Role: {role === "editor" ? "Editor" : "Viewer (Read-Only)"}</span>
@@ -384,10 +384,7 @@ export function HeaderBar({
           )}
         </div>
 
-        <StorageMeter
-          usedBytes={liveUsedBytes}
-          snapshotBytes={storageStats.snapshotBytes}
-        />
+        <StorageMeter usedBytes={liveUsedBytes} snapshotBytes={storageStats.snapshotBytes} />
 
         <button
           type="button"
@@ -406,9 +403,7 @@ export function HeaderBar({
             className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] px-3 py-1 font-semibold text-slate-950 hover:bg-[var(--accent-primary-hover)] disabled:cursor-wait disabled:opacity-60"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              {isPromoting ? "Creating…" : "Create & Share Live Workspace"}
-            </span>
+            <span>{isPromoting ? "Creating…" : "Create & Share Live Workspace"}</span>
           </button>
         ) : (
           <div className="flex items-center gap-1.5">
@@ -467,20 +462,12 @@ export function HeaderBar({
 
         <button
           type="button"
-          aria-label={
-            theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
-          }
-          title={
-            theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
-          }
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           onClick={onToggleTheme}
           className="inline-flex items-center justify-center rounded border border-[var(--border-subtle)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
-          {theme === "dark" ? (
-            <Sun className="h-3.5 w-3.5" />
-          ) : (
-            <Moon className="h-3.5 w-3.5" />
-          )}
+          {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
         </button>
       </div>
     </header>

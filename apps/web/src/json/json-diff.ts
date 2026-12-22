@@ -118,7 +118,16 @@ function collectDiffEntries(
     // 1. Nested object/array modifications at matching indices
     nestedKeys.sort((a, b) => a - b);
     for (const idx of nestedKeys) {
-      if (collectDiffEntries(delta[String(idx)], leftArr[idx], rightArr[idx], [...path, idx], entries, maxEntries)) {
+      if (
+        collectDiffEntries(
+          delta[String(idx)],
+          leftArr[idx],
+          rightArr[idx],
+          [...path, idx],
+          entries,
+          maxEntries,
+        )
+      ) {
         return true;
       }
     }
@@ -326,8 +335,7 @@ function collectKeyOrderDifferences(
   const sameKeySet =
     leftKeys.length === rightKeys.length &&
     leftKeys.every((k) => Object.prototype.hasOwnProperty.call(right, k));
-  const differentOrder =
-    sameKeySet && leftKeys.some((k, idx) => rightKeys[idx] !== k);
+  const differentOrder = sameKeySet && leftKeys.some((k, idx) => rightKeys[idx] !== k);
 
   if (differentOrder) {
     const id = formatEntryId(path, "modified");
@@ -383,7 +391,10 @@ export function compareJsonDocuments(
   }
 
   try {
-    if (hasLargeArray(leftValue, MAX_LCS_ARRAY_LENGTH) || hasLargeArray(rightValue, MAX_LCS_ARRAY_LENGTH)) {
+    if (
+      hasLargeArray(leftValue, MAX_LCS_ARRAY_LENGTH) ||
+      hasLargeArray(rightValue, MAX_LCS_ARRAY_LENGTH)
+    ) {
       const entries: DiffEntry[] = [];
       const truncated = diffValuesLinear(leftValue, rightValue, [], entries, MAX_DIFF_ENTRIES);
       if (options?.ignoreKeyOrder === false && !truncated) {

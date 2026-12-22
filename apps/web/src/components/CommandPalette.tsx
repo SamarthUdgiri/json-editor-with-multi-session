@@ -31,14 +31,11 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
     const q = query.trim().toLowerCase();
     if (!q) return actions;
     return actions.filter(
-      (a) =>
-        a.label.toLowerCase().includes(q) ||
-        a.category.toLowerCase().includes(q),
+      (a) => a.label.toLowerCase().includes(q) || a.category.toLowerCase().includes(q),
     );
   }, [actions, query]);
 
-  const safeIndex =
-    filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1);
+  const safeIndex = filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1);
 
   if (!open) {
     return null;

@@ -13,6 +13,7 @@
 Software engineers constantly switch between single-user JSON tools (`jsoneditoronline.org`) and Markdown tools (`stackedit.io/app`), sharing snippets in chat with no live collaboration or zero-knowledge privacy.
 
 This project builds a **zero-knowledge, real-time collaborative developer workbench** for `.json` and `.md` Documents that:
+
 1. Opens immediately via shareable capability links (no login wall).
 2. Encrypts all Workspace content client-side (E2EE) so Cloudflare only ever stores and relays ciphertext.
 3. Combines **power JSON tooling** (Code/Tree/Table, `@jsonquerylang/jsonquery`, semantic Diff/Compare, Repair, JSON Schema validation) with **StackEdit-class Markdown authoring** (synced live preview, GFM, KaTeX, Mermaid, Shiki, TOC, export).
@@ -23,6 +24,7 @@ This project builds a **zero-knowledge, real-time collaborative developer workbe
 ## 2. Goals, Non-Goals & Anti-Goals
 
 ### Goals
+
 - Character-level real-time collaboration + live cursors and presence across `.json` and `.md` Documents.
 - Zero-Knowledge E2EE: all Document contents, metadata, Snapshots, and awareness states encrypted in the browser (AES-256-GCM) with the key kept solely in the URL `#fragment`.
 - Server-enforced Editor vs. Viewer Share Links (Viewers cannot write updates, rename Documents, manage Snapshots, or trigger compaction).
@@ -31,6 +33,7 @@ This project builds a **zero-knowledge, real-time collaborative developer workbe
 - Cloudflare Free tier reliability via an `npm` workspaces monorepo (`packages/shared`, `apps/web`, `apps/worker`) deploying as a single Cloudflare Worker with Workers Static Assets, SQLite-backed Durable Objects (`new_sqlite_classes`), and the WebSocket Hibernation API.
 
 ### Non-Goals (Deferred to v2+)
+
 - User accounts, OAuth login, personal dashboards, or team org management.
 - Optional room passphrases / PBKDF2 key wrapping (capability URL is the secret in v1).
 - External cloud sync integrations (Google Drive, Dropbox, GitHub push/pull).
@@ -38,6 +41,7 @@ This project builds a **zero-knowledge, real-time collaborative developer workbe
 - Collaborative editing of multi-tens-of-megabytes raw JSON dumps.
 
 ### Anti-Goals
+
 - **Key leakage:** Never send `#k` or `#e` in HTTP query parameters, HTTP headers, `Referer` headers, analytics, or console logs.
 - **Quota blowup on Cloudflare Free:** Never send unbatched keystroke-per-frame WebSocket traffic or persist ephemeral cursor/awareness messages to SQLite.
 - **Silent data loss or deadlock:** Never lose offline edits on reload/reconnect, never clobber concurrent deltas during compaction, and never deadlock a Workspace at the storage limit when deleting Documents.
@@ -48,12 +52,14 @@ This project builds a **zero-knowledge, real-time collaborative developer workbe
 ## 3. Cloudflare Free Constraints & App Guardrails
 
 Verified Cloudflare Workers & Durable Objects Free plan limits:
+
 - **Durable Object Requests:** `100,000 / day` (HTTP requests, WS upgrades, incoming WS messages, alarms count; outgoing WS broadcasts and auto-response pings do not).
 - **Durable Object Compute Duration:** `13,000 GB-s / day` (WebSocket Hibernation API mandatory so idle connections consume 0 active duration).
 - **Durable Object SQLite:** `50M` rows read/day, `100,000` rows written/day, `5 GB` account storage, `8 MB` max single row/BLOB size.
 - **WebSocket Frame Size:** `32 MiB` max received message.
 
 **Application-Enforced Guardrails (v1):**
+
 - **Live Workspace Cap:** `4 MB` (`4 * 1024 * 1024` bytes) compressed/encrypted Compaction Checkpoint soft cap + `1 MB` uncompacted delta headroom (`5 MB` / `5 * 1024 * 1024` bytes hard ceiling). Shrinking compactions (`newCheckpointBytes < currentTotalBytes`) are **always permitted** even above soft/hard limits so a Workspace can never deadlock when users delete Documents to free space.
 - **Documents:** Max `25` Documents per Workspace.
 - **Snapshots:** Max `20` Snapshots per Workspace stored in a separate encrypted SQLite `snapshots` table with a `4 MB` total Snapshot cap (does not bloat live `Y.Doc` joins or trigger full-state re-encryption).
@@ -94,6 +100,7 @@ flowchart LR
 ### 4.2 Cryptography Specification (Browser Web Crypto API)
 
 All cryptography uses native `crypto.subtle` and Web Streams (`CompressionStream` / `DecompressionStream`) with zero external crypto dependencies:
+
 - **`workspaceId`**: 16 random bytes -> base64url (22 chars, validated by `^[A-Za-z0-9_-]{22}$`).
 - **`aesKey`**: 32 random bytes (256-bit AES-GCM key, base64url encoded in `#k=`).
 - **`editToken`**: 32 random bytes -> base64url (encoded in `#e=`).
@@ -151,6 +158,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 ### 4.5 HTTP API & WebSocket Wire Protocol
 
 **HTTP Endpoints (Worker Entrypoint):**
+
 - `POST /api/workspaces`
   - Body: `{ workspaceId: string, readTokenHash: string, editTokenHash: string, turnstileToken?: string }`
   - Validates `workspaceId` (`^[A-Za-z0-9_-]{22}$`) and 64-char hex SHA-256 hashes. If `env.TURNSTILE_SECRET_KEY` is set, verifies `turnstileToken` against Cloudflare Siteverify.
@@ -165,6 +173,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 **WebSocket Protocol (Text JSON for control/auth/ack/error/snapshot-RPC; Binary with 1-byte opcode prefix for encrypted frames):**
 
 1. **Client -> Server `auth` (Text JSON — MUST be first frame):**
+
    ```json
    { "type": "auth", "readToken": "...", "editToken": "...", "clientId": "uuid", "sinceSeq": 0 }
    ```
@@ -209,6 +218,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 ### 4.6 Y.Doc Structure & Encrypted Offline Storage
 
 **`Y.Doc` Schema:**
+
 - `ydoc.getMap("meta")`:
   - `workspaceName: string` (default `"Untitled Workspace"`)
   - `createdAt: number`
@@ -217,6 +227,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
   - `id: string`, `name: string`, `kind: "json" | "markdown"`, `order: number`, `createdAt: number`, `content: Y.Text`
 
 **Encrypted IndexedDB Store (`src/storage/encrypted-idb.ts`):**
+
 - Replaces plaintext `y-indexeddb` so local browser storage never contains unencrypted Documents.
 - Database `collab-ws-e2ee-v1`, object store `workspaces` keyed by `workspaceId`, storing `{ lastSyncedSeq: number, encryptedCheckpoint: Uint8Array | null, encryptedOutbox: Uint8Array[], updatedAt: number }`.
 - Every local edit appends an encrypted update to `encryptedOutbox`; on reconnect, the provider syncs from `lastSyncedSeq` and flushes queued `encryptedOutbox` frames cleanly.
@@ -226,6 +237,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 ## 5. Workbench Feature Specification
 
 ### A. JSON Workbench
+
 - **View Switcher (per JSON Pane):** `Code` | `Tree` | `Table`
   - **Code View:** CodeMirror 6 (`@codemirror/lang-json`, bracket matching, folding, search/replace, inline syntax & JSON Schema diagnostics, live Yjs cursors via `y-codemirror.next`).
   - **Two-Way Tree View:** Virtualized collapsible tree with inline value editing, type switcher, key rename, add/delete/duplicate node, copy JSONPath, and search/filter. Structural mutations translate via `jsonc-parser` (`parseTree`, `modify`, `applyEdits`) into minimal source-offset `Y.Text` edits inside `ydoc.transact()`. Invalid JSON shows a non-destructive banner with 1-click **Repair JSON** (`jsonrepair`).
@@ -236,12 +248,14 @@ CREATE TABLE IF NOT EXISTS snapshots (
 - **JSON Schema Validation (`ajv` + `ajv-formats`):** Bind any `.json` Document in the Workspace as the schema for another JSON Document; debounced (`250 ms`) validation errors mapped via `jsonc-parser` offsets to CodeMirror diagnostics and Tree badges.
 
 ### B. Markdown Workbench (StackEdit-Inspired)
+
 - **View Modes (per Markdown Pane):** `Split` (default, line-mapped synced scroll) | `Edit` | `Preview`.
 - **Editor:** CodeMirror 6 (`@codemirror/lang-markdown`) + formatting toolbar (Bold, Italic, Heading, Code, Link, Table, Task List, Callout) + live Yjs cursors.
 - **Live Preview Pipeline:** `unified` + `remark-parse` + `remark-gfm` + `remark-math` + `remark-rehype` + `rehype-katex` + `rehype-sanitize` (strict XSS sanitization allowing KaTeX/code classes while stripping `<script>`, event handlers, and `javascript:` URLs) + lazy-loaded **Shiki** syntax highlighting + async **Mermaid** diagram rendering with isolated syntax-error fallback.
 - **Outline / TOC & Export:** Auto-extracted `H1–H4` Outline drawer with jump-to-heading; export `.md`, standalone styled `.html`, and clean **Print / Save as PDF** stylesheet.
 
 ### C. Collaboration, Layout & Deployment
+
 - **Layout:** Dark-first IDE theme (+ Light mode toggle), collapsible File Sidebar + 1–2 resizable Panes (`react-resizable-panels`) + collapsible bottom Drawer (`Query` | `Schema` | `Compare`), `Cmd/Ctrl+K` Command Palette.
 - **Header:** Inline Workspace Name, `[E2EE 🔒]` security popover, active Collaborator avatars + local display name editor, **Snapshots** modal, **Share** modal (Edit Link vs. View-Only Link with fragment security note), **Storage Meter** (against 4 MB cap), connection badge (`Local Scratchpad` / `Synced` / `Syncing` / `Offline` / `Read-Only`).
 - **View-Only Mode UX:** Viewers see a `"View Only"` pill, CodeMirror is read-only, and mutating buttons are disabled — while Viewers can still switch Code/Tree/Table/Preview, run `jsonquery`, compare Documents, and export locally.

@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { applyDiffEntryToTarget, compareJsonDocuments } from "../../src/json/json-diff";
-import { compareJsonDocumentsAsync, createJsonDiffClient } from "../../src/json/json-diff-worker-client";
+import {
+  compareJsonDocumentsAsync,
+  createJsonDiffClient,
+} from "../../src/json/json-diff-worker-client";
 
 describe("json-diff", () => {
   it("reports zero diffs for identical JSON with different whitespace and key order by default", () => {
@@ -153,7 +156,12 @@ describe("json-diff", () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.entries).toHaveLength(5000);
-      expect(res.entries[0]).toMatchObject({ kind: "modified", path: [0], leftValue: 0, rightValue: 1 });
+      expect(res.entries[0]).toMatchObject({
+        kind: "modified",
+        path: [0],
+        leftValue: 0,
+        rightValue: 1,
+      });
     }
     expect(elapsedMs).toBeLessThan(1500);
   });

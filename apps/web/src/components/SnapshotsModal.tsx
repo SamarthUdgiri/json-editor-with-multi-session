@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { LIMITS } from "@collab-ws/shared";
-import {
-  Camera,
-  Eye,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Camera, Eye, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import type { E2EESyncProvider, SnapshotSummary } from "../collab/sync-provider";
 import type { SnapshotPayload, WorkspaceDoc } from "../collab/workspace-doc";
 import { formatStorageBytes } from "./StorageMeter";
@@ -115,9 +108,7 @@ export function SnapshotsModal({
     setNotice(null);
     try {
       const payload =
-        inspected && inspected.id === id
-          ? inspected
-          : await provider.loadSnapshot(id);
+        inspected && inspected.id === id ? inspected : await provider.loadSnapshot(id);
       workspaceDoc.restoreSnapshot(payload);
       setNotice(`Restored "${payload.label}" (${payload.documents.length} documents).`);
     } catch (err) {
@@ -161,8 +152,7 @@ export function SnapshotsModal({
             </h2>
             {provider && (
               <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                {items.length}/{LIMITS.MAX_SNAPSHOTS} ·{" "}
-                {formatStorageBytes(snapshotBytes)} /{" "}
+                {items.length}/{LIMITS.MAX_SNAPSHOTS} · {formatStorageBytes(snapshotBytes)} /{" "}
                 {formatStorageBytes(LIMITS.SNAPSHOT_TOTAL_BYTES)}
               </span>
             )}
@@ -226,13 +216,19 @@ export function SnapshotsModal({
             )}
 
             {error && (
-              <div role="alert" className="mb-2 rounded border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-red-300">
+              <div
+                role="alert"
+                className="mb-2 rounded border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-red-300"
+              >
                 {error}
               </div>
             )}
 
             {notice && (
-              <div role="status" className="mb-2 rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-emerald-300">
+              <div
+                role="status"
+                className="mb-2 rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-emerald-300"
+              >
                 {notice}
               </div>
             )}
@@ -241,9 +237,7 @@ export function SnapshotsModal({
               {/* Snapshot List */}
               <div className="min-h-0 overflow-y-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
                 {loading && items.length === 0 ? (
-                  <p className="p-3 text-center text-[var(--text-muted)]">
-                    Loading snapshots…
-                  </p>
+                  <p className="p-3 text-center text-[var(--text-muted)]">Loading snapshots…</p>
                 ) : items.length === 0 ? (
                   <p className="p-3 text-center text-[var(--text-muted)]">
                     No snapshots saved yet.

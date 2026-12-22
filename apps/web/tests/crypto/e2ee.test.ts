@@ -34,9 +34,10 @@ describe("E2EE Web Crypto + gzip layer", () => {
     const derivedSame = await deriveReadToken(secrets.aesKeyBytes, secrets.workspaceId);
     expect(derivedSame).toBe(secrets.readToken);
 
-    const otherId = secrets.workspaceId === "AAAAAAAAAAAAAAAAAAAAAA"
-      ? "BBBBBBBBBBBBBBBBBBBBBB"
-      : "AAAAAAAAAAAAAAAAAAAAAA";
+    const otherId =
+      secrets.workspaceId === "AAAAAAAAAAAAAAAAAAAAAA"
+        ? "BBBBBBBBBBBBBBBBBBBBBB"
+        : "AAAAAAAAAAAAAAAAAAAAAA";
     const derivedOther = await deriveReadToken(secrets.aesKeyBytes, otherId);
     expect(derivedOther).not.toBe(secrets.readToken);
   });
@@ -96,15 +97,30 @@ describe("E2EE Web Crypto + gzip layer", () => {
       new TextEncoder().encode(JSON.stringify({ hello: "world", repeated: "x".repeat(500) })),
     );
 
-    const encryptedA = await encryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", plaintext);
-    const encryptedB = await encryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", plaintext);
+    const encryptedA = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "update",
+      plaintext,
+    );
+    const encryptedB = await encryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "update",
+      plaintext,
+    );
 
     // Fresh 12-byte random IV on every encryption
     expect(encryptedA.subarray(0, 12)).not.toEqual(encryptedB.subarray(0, 12));
     // Gzipped + encrypted should be much smaller than 500-byte repeated plaintext
     expect(encryptedA.byteLength).toBeLessThan(plaintext.byteLength);
 
-    const decrypted = await decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "update", encryptedA);
+    const decrypted = await decryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "update",
+      encryptedA,
+    );
     expect(decrypted).toEqual(plaintext);
 
     // Wrong key
@@ -184,10 +200,16 @@ describe("E2EE Web Crypto + gzip layer", () => {
     ).rejects.toThrow(/exceeds maximum/i);
 
     // Within maxOutputBytes succeeds
-    const ok = await decryptFrame(secrets.aesKeyBytes, secrets.workspaceId, "awareness", encrypted, {
-      aadContext: "ctx-1",
-      maxOutputBytes: 64 * 1024,
-    });
+    const ok = await decryptFrame(
+      secrets.aesKeyBytes,
+      secrets.workspaceId,
+      "awareness",
+      encrypted,
+      {
+        aadContext: "ctx-1",
+        maxOutputBytes: 64 * 1024,
+      },
+    );
     expect(ok.byteLength).toBe(64 * 1024);
   });
 });

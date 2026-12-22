@@ -1,10 +1,7 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
 import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  encodeClientUpdate,
-  type ServerControlMessage,
-} from "@collab-ws/shared";
+import { encodeClientUpdate, type ServerControlMessage } from "@collab-ws/shared";
 import {
   decryptFrame,
   encryptFrame,
@@ -71,7 +68,12 @@ class InMemoryEncryptedStore {
     seq: number,
     fullState: Uint8Array,
   ): Promise<void> {
-    const encryptedCheckpoint = await encryptFrame(aesKeyBytes, workspaceId, "checkpoint", fullState);
+    const encryptedCheckpoint = await encryptFrame(
+      aesKeyBytes,
+      workspaceId,
+      "checkpoint",
+      fullState,
+    );
     const existing = this.records.get(workspaceId);
     this.records.set(workspaceId, {
       lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),
@@ -82,7 +84,11 @@ class InMemoryEncryptedStore {
     });
   }
 
-  async appendOutbox(workspaceId: string, aesKeyBytes: Uint8Array, update: Uint8Array): Promise<void> {
+  async appendOutbox(
+    workspaceId: string,
+    aesKeyBytes: Uint8Array,
+    update: Uint8Array,
+  ): Promise<void> {
     const encryptedUpdate = await encryptFrame(aesKeyBytes, workspaceId, "update", update);
     const existing = this.records.get(workspaceId);
     this.records.set(workspaceId, {
@@ -106,9 +112,7 @@ class InMemoryEncryptedStore {
     const existing = this.records.get(workspaceId);
     const existingOutbox = existing?.encryptedOutbox ?? [];
     const remainingOutbox =
-      clearOutboxCount === undefined
-        ? []
-        : existingOutbox.slice(Math.max(0, clearOutboxCount));
+      clearOutboxCount === undefined ? [] : existingOutbox.slice(Math.max(0, clearOutboxCount));
 
     this.records.set(workspaceId, {
       lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),

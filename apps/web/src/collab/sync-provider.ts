@@ -159,7 +159,10 @@ export class E2EESyncProvider {
   private snapshotDeleteWaiters: PendingRpc<void>[] = [];
   private terminateWaiter: PendingRpc<void> | null = null;
 
-  private readonly eventListeners = new Map<keyof SyncProviderEvents, Set<(...args: unknown[]) => void>>();
+  private readonly eventListeners = new Map<
+    keyof SyncProviderEvents,
+    Set<(...args: unknown[]) => void>
+  >();
 
   constructor(options: E2EESyncProviderOptions) {
     this.workspaceDoc = options.workspaceDoc;
@@ -643,7 +646,12 @@ export class E2EESyncProvider {
       }
       if (shouldPersistCheckpoint) {
         this.enqueueIdbWrite(() =>
-          this.idbStore.saveCheckpoint(this.secrets.workspaceId, this.secrets.aesKeyBytes, upToSeq, plain),
+          this.idbStore.saveCheckpoint(
+            this.secrets.workspaceId,
+            this.secrets.aesKeyBytes,
+            upToSeq,
+            plain,
+          ),
         );
       }
       return;
@@ -670,7 +678,10 @@ export class E2EESyncProvider {
         this.highestContiguousAppliedSeq = seq;
         this.pruneAndAdvanceContiguous();
         this.scheduleIdbStateSync(0);
-      } else if (this.outOfOrderUpdates.size < MAX_OUT_OF_ORDER_UPDATES || this.outOfOrderUpdates.has(seq)) {
+      } else if (
+        this.outOfOrderUpdates.size < MAX_OUT_OF_ORDER_UPDATES ||
+        this.outOfOrderUpdates.has(seq)
+      ) {
         // Buffer out-of-order updates (bounded) so compaction never includes an unapplied tail past a gap.
         this.outOfOrderUpdates.set(seq, plain);
       } else {
@@ -922,8 +933,7 @@ export class E2EESyncProvider {
     }
 
     if (record.outbox.length > 0) {
-      const merged =
-        record.outbox.length === 1 ? record.outbox[0] : Y.mergeUpdates(record.outbox);
+      const merged = record.outbox.length === 1 ? record.outbox[0] : Y.mergeUpdates(record.outbox);
       const count = record.outbox.length;
       await this.enqueueSend(async () => {
         if (!this.isWsOpen() || this.status !== "synced") return;
@@ -977,7 +987,12 @@ export class E2EESyncProvider {
       }
       this.ws!.send(encodeCheckpointFrame(upToSeq, encrypted));
       this.enqueueIdbWrite(() =>
-        this.idbStore.saveCheckpoint(this.secrets.workspaceId, this.secrets.aesKeyBytes, upToSeq, fullState),
+        this.idbStore.saveCheckpoint(
+          this.secrets.workspaceId,
+          this.secrets.aesKeyBytes,
+          upToSeq,
+          fullState,
+        ),
       );
     } catch (err) {
       this.compactionInFlight = false;
