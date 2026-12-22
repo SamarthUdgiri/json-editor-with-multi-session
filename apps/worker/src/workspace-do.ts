@@ -639,6 +639,32 @@ export class WorkspaceDO extends DurableObject<WorkerEnv> {
         return;
       }
 
+      case "workspace_terminate": {
+        if (attachment.role !== "editor") {
+          this.sendError(ws, "FORBIDDEN_READ_ONLY", "Viewers cannot terminate workspace");
+          return;
+        }
+        await this.ctx.blockConcurrencyWhile(async () => {
+          this.broadcastJson({ type: "workspace_terminated" });
+          for (const socket of this.ctx.getWebSockets()) {
+            try {
+              socket.close(4010, "WORKSPACE_TERMINATED");
+            } catch {
+              // Ignore close errors
+            }
+          }
+          this.awarenessRateWindows.clear();
+          this.logEvent("workspace_terminated", {
+            workspacePrefix: attachment.wsPrefix,
+            role: attachment.role,
+            bytes: 0,
+          });
+          await this.ctx.storage.deleteAlarm();
+          await this.ctx.storage.deleteAll();
+        });
+        return;
+      }
+
       default:
         this.sendError(ws, "INVALID_FRAME", "Unsupported control message type");
     }

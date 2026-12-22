@@ -931,4 +931,40 @@ describe("WorkspaceDO & Worker Router", () => {
     });
     expect(resAfter.status).toBe(404);
   });
+
+  it("blocks Viewer from terminating workspace and lets Editor terminate, notify peers, close with 4010, and wipe DO", async () => {
+    const wsId = makeWorkspaceId("ws_terminate");
+    const { readToken, editToken } = await createWorkspaceViaApi(wsId);
+
+    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-term", 0);
+    await editor.nextJson(); // sync_complete
+
+    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-term", 0);
+    await viewer.nextJson(); // sync_complete
+
+    // Viewer cannot terminate
+    viewer.sendJson({ type: "workspace_terminate" });
+    expect(await viewer.nextJson()).toMatchObject({
+      type: "error",
+      code: "FORBIDDEN_READ_ONLY",
+    });
+
+    const id = env.WORKSPACE_DO.idFromName(wsId);
+    const stub = env.WORKSPACE_DO.get(id);
+    expect(await stub.exists()).toBe(true);
+
+    // Editor terminates workspace -> broadcasts workspace_terminated, closes all sockets with 4010, wipes SQLite
+    editor.sendJson({ type: "workspace_terminate" });
+    expect(await editor.nextJson()).toEqual({ type: "workspace_terminated" });
+    expect(await viewer.nextJson()).toEqual({ type: "workspace_terminated" });
+    expect((await editor.waitForClose()).code).toBe(4010);
+    expect((await viewer.waitForClose()).code).toBe(4010);
+
+    expect(await stub.exists()).toBe(false);
+
+    const resAfter = await SELF.fetch(`https://example.com/api/workspaces/${wsId}/ws`, {
+      headers: { Upgrade: "websocket" },
+    });
+    expect(resAfter.status).toBe(404);
+  });
 });

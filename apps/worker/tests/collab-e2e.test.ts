@@ -25,6 +25,7 @@ class InMemoryEncryptedStore {
     string,
     {
       lastSyncedSeq: number;
+      checkpointSeq: number;
       encryptedCheckpoint: Uint8Array | null;
       encryptedOutbox: Uint8Array[];
       updatedAt: number;
@@ -39,6 +40,7 @@ class InMemoryEncryptedStore {
     if (!raw) {
       return {
         lastSyncedSeq: 0,
+        checkpointSeq: 0,
         checkpoint: null,
         outbox: [],
         updatedAt: 0,
@@ -56,6 +58,7 @@ class InMemoryEncryptedStore {
 
     return {
       lastSyncedSeq: raw.lastSyncedSeq,
+      checkpointSeq: raw.encryptedCheckpoint ? raw.checkpointSeq : 0,
       checkpoint,
       outbox,
       updatedAt: raw.updatedAt,
@@ -72,6 +75,7 @@ class InMemoryEncryptedStore {
     const existing = this.records.get(workspaceId);
     this.records.set(workspaceId, {
       lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),
+      checkpointSeq: Math.max(existing?.checkpointSeq ?? 0, seq),
       encryptedCheckpoint,
       encryptedOutbox: existing?.encryptedOutbox ?? [],
       updatedAt: Date.now(),
@@ -83,13 +87,22 @@ class InMemoryEncryptedStore {
     const existing = this.records.get(workspaceId);
     this.records.set(workspaceId, {
       lastSyncedSeq: existing?.lastSyncedSeq ?? 0,
+      checkpointSeq: existing?.checkpointSeq ?? 0,
       encryptedCheckpoint: existing?.encryptedCheckpoint ?? null,
       encryptedOutbox: [...(existing?.encryptedOutbox ?? []), encryptedUpdate],
       updatedAt: Date.now(),
     });
   }
 
-  async markSynced(workspaceId: string, seq: number, clearOutboxCount?: number): Promise<void> {
+  async markSynced(
+    workspaceId: string,
+    seq: number,
+    clearOutboxCount?: number,
+    checkpoint?: { aesKeyBytes: Uint8Array; fullState: Uint8Array },
+  ): Promise<void> {
+    const encryptedCheckpoint = checkpoint
+      ? await encryptFrame(checkpoint.aesKeyBytes, workspaceId, "checkpoint", checkpoint.fullState)
+      : undefined;
     const existing = this.records.get(workspaceId);
     const existingOutbox = existing?.encryptedOutbox ?? [];
     const remainingOutbox =
@@ -99,7 +112,10 @@ class InMemoryEncryptedStore {
 
     this.records.set(workspaceId, {
       lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),
-      encryptedCheckpoint: existing?.encryptedCheckpoint ?? null,
+      checkpointSeq: encryptedCheckpoint
+        ? Math.max(existing?.checkpointSeq ?? 0, seq)
+        : (existing?.checkpointSeq ?? 0),
+      encryptedCheckpoint: encryptedCheckpoint ?? existing?.encryptedCheckpoint ?? null,
       encryptedOutbox: remainingOutbox,
       updatedAt: Date.now(),
     });
@@ -458,5 +474,28 @@ describe("End-to-end encrypted multi-client collaboration (workerd)", () => {
     expect(docA.getDocumentText(mdDocMetaA.id)?.toString()).toBe(initialMd);
     expect(docB.getDocumentText(jsonDocMetaA.id)?.toString()).toBe(initialJson);
     expect(docB.getDocumentText(mdDocMetaA.id)?.toString()).toBe(initialMd);
+
+    // 8. Simulate full page reload reusing the same encrypted store against real WorkspaceDO
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    providerA.destroy();
+    const reloadedDoc = new WorkspaceDoc();
+    activeDocs.push(reloadedDoc);
+    const reloadedProvider = new E2EESyncProvider({
+      workspaceDoc: reloadedDoc,
+      secrets: parsedEditorSecrets!,
+      idbStore: storeA as unknown as EncryptedIdbStore,
+      wsFactory,
+      wsUrl,
+    });
+    activeProviders.push(reloadedProvider);
+    await reloadedProvider.connect();
+
+    await waitForCondition(
+      () =>
+        reloadedDoc.getDocumentText(jsonDocMetaA.id)?.toString() === initialJson &&
+        reloadedDoc.getDocumentText(mdDocMetaA.id)?.toString() === initialMd,
+      "Reloaded Client A to retain all documents and content",
+    );
+    expect(reloadedDoc.listDocuments()).toHaveLength(2);
   });
 });

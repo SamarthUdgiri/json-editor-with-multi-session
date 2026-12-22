@@ -8,6 +8,7 @@ const MAX_IDB_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 interface StoredWorkspaceRecord {
   workspaceId: string;
   lastSyncedSeq: number;
+  checkpointSeq?: number;
   encryptedCheckpoint: Uint8Array | null;
   encryptedOutbox: Uint8Array[];
   updatedAt: number;
@@ -15,6 +16,7 @@ interface StoredWorkspaceRecord {
 
 export interface LocalWorkspaceRecord {
   lastSyncedSeq: number;
+  checkpointSeq: number;
   checkpoint: Uint8Array | null;
   outbox: Uint8Array[];
   updatedAt: number;
@@ -150,6 +152,7 @@ export class EncryptedIdbStore {
     if (!raw) {
       return {
         lastSyncedSeq: 0,
+        checkpointSeq: 0,
         checkpoint: null,
         outbox: [],
         updatedAt: 0,
@@ -173,6 +176,7 @@ export class EncryptedIdbStore {
 
     return {
       lastSyncedSeq: raw.lastSyncedSeq ?? 0,
+      checkpointSeq: raw.encryptedCheckpoint ? (raw.checkpointSeq ?? 0) : 0,
       checkpoint,
       outbox,
       updatedAt: raw.updatedAt ?? 0,
@@ -196,6 +200,7 @@ export class EncryptedIdbStore {
       const updated: StoredWorkspaceRecord = {
         workspaceId,
         lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),
+        checkpointSeq: Math.max(existing?.checkpointSeq ?? 0, seq),
         encryptedCheckpoint,
         encryptedOutbox: existing?.encryptedOutbox ?? [],
         updatedAt: Date.now(),
@@ -217,6 +222,7 @@ export class EncryptedIdbStore {
       const updated: StoredWorkspaceRecord = {
         workspaceId,
         lastSyncedSeq: existing?.lastSyncedSeq ?? 0,
+        checkpointSeq: existing?.checkpointSeq ?? 0,
         encryptedCheckpoint: existing?.encryptedCheckpoint ?? null,
         encryptedOutbox: [...(existing?.encryptedOutbox ?? []), encryptedUpdate],
         updatedAt: Date.now(),
@@ -229,9 +235,19 @@ export class EncryptedIdbStore {
   /**
    * Advances lastSyncedSeq and clears flushed entries from the outbox.
    * When clearOutboxCount is omitted, all currently queued outbox entries are cleared.
+   * When checkpoint is provided, encrypts and persists the full Y.Doc state alongside
+   * checkpointSeq so reloads can hydrate without re-fetching older deltas.
    */
-  async markSynced(workspaceId: string, seq: number, clearOutboxCount?: number): Promise<void> {
+  async markSynced(
+    workspaceId: string,
+    seq: number,
+    clearOutboxCount?: number,
+    checkpoint?: { aesKeyBytes: Uint8Array; fullState: Uint8Array },
+  ): Promise<void> {
     return this.serializeWrite(workspaceId, async () => {
+      const encryptedCheckpoint = checkpoint
+        ? await encryptFrame(checkpoint.aesKeyBytes, workspaceId, "checkpoint", checkpoint.fullState)
+        : undefined;
       const db = await this.ensureDb();
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
@@ -246,7 +262,10 @@ export class EncryptedIdbStore {
       const updated: StoredWorkspaceRecord = {
         workspaceId,
         lastSyncedSeq: Math.max(existing?.lastSyncedSeq ?? 0, seq),
-        encryptedCheckpoint: existing?.encryptedCheckpoint ?? null,
+        checkpointSeq: encryptedCheckpoint
+          ? Math.max(existing?.checkpointSeq ?? 0, seq)
+          : (existing?.checkpointSeq ?? 0),
+        encryptedCheckpoint: encryptedCheckpoint ?? existing?.encryptedCheckpoint ?? null,
         encryptedOutbox: remainingOutbox,
         updatedAt: Date.now(),
       };

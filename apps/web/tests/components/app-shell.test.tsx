@@ -63,12 +63,25 @@ class MockWebSocket {
             }),
           );
         });
+      } else if (parsed.type === "workspace_terminate") {
+        queueMicrotask(() => {
+          this.onmessage?.(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                type: "workspace_terminated",
+              }),
+            }),
+          );
+          this.close(4010, "WORKSPACE_TERMINATED");
+        });
       }
     }
   }
 
-  close(): void {
+  close(code = 1000, reason = ""): void {
+    if (this.readyState === 3) return;
     this.readyState = 3;
+    this.onclose?.(new CloseEvent("close", { code, reason, wasClean: code === 1000 }));
   }
 }
 
@@ -202,7 +215,8 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
   it("opens CommandPalette with Cmd/Ctrl+K, switches active Document, and toggles Theme", async () => {
     render(<App />);
 
-    expect(document.documentElement).toHaveClass("dark");
+    expect(document.documentElement).toHaveClass("light");
+    expect(document.documentElement).not.toHaveClass("dark");
     expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("workspace.json");
 
     // Open CommandPalette with Ctrl+K and switch to notes.md
@@ -216,14 +230,14 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     expect(screen.queryByRole("dialog", { name: /command palette/i })).not.toBeInTheDocument();
     expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("notes.md");
 
-    // Open CommandPalette with Meta+K and toggle Theme to light
+    // Open CommandPalette with Meta+K and toggle Theme to dark
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const searchInput2 = screen.getByLabelText("Command search");
-    fireEvent.change(searchInput2, { target: { value: "Light Theme" } });
+    fireEvent.change(searchInput2, { target: { value: "Dark Theme" } });
     fireEvent.keyDown(searchInput2, { key: "Enter" });
 
-    expect(document.documentElement).toHaveClass("light");
-    expect(document.documentElement).not.toHaveClass("dark");
+    expect(document.documentElement).toHaveClass("dark");
+    expect(document.documentElement).not.toHaveClass("light");
   });
 
   it("StorageMeter displays normal state below 87.5% and warning state at >= 87.5% (3.5 MB / 4 MB)", () => {
@@ -588,5 +602,126 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     });
     expect(screen.queryByText(/cannot open encrypted workspace/i)).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: /documents sidebar/i })).toBeInTheDocument();
+  });
+
+  it("shows End Session only for live editor, confirms termination, and resets to Local Scratchpad", async () => {
+    // 1. Scratchpad does not show End Session
+    render(<App />);
+    expect(screen.queryByRole("button", { name: /end session/i })).not.toBeInTheDocument();
+    cleanup();
+
+    // 2. Viewer does not show End Session
+    const viewerSecrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${viewerSecrets.workspaceId}#k=${viewerSecrets.aesKeyBase64Url}`,
+    );
+    render(<App wsFactory={() => new MockWebSocket("viewer") as unknown as WebSocket} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Read-Only");
+    });
+    expect(screen.queryByRole("button", { name: /end session/i })).not.toBeInTheDocument();
+    cleanup();
+
+    // 3. Live editor sees End Session, confirms, sends workspace_terminate, resets URL and state
+    const editorSecrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${editorSecrets.workspaceId}#k=${editorSecrets.aesKeyBase64Url}&e=${editorSecrets.editToken}`,
+    );
+    let capturedWs: MockWebSocket | null = null;
+    render(
+      <App
+        wsFactory={() => {
+          capturedWs = new MockWebSocket("editor");
+          return capturedWs as unknown as WebSocket;
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Synced");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /end session/i }));
+    const dialog = screen.getByRole("dialog", { name: /end live workspace session/i });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^end session$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Local Scratchpad");
+    });
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.hash).toBe("");
+    expect(
+      capturedWs!.sent.some(
+        (frame) => typeof frame === "string" && frame.includes('"workspace_terminate"'),
+      ),
+    ).toBe(true);
+    const sidebar = screen.getByRole("complementary", { name: /documents sidebar/i });
+    expect(within(sidebar).getByText("workspace.json")).toBeInTheDocument();
+    expect(within(sidebar).getByText("notes.md")).toBeInTheDocument();
+  });
+
+  it("displays ended-session notice when a remote peer terminates the workspace", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    window.history.replaceState(
+      null,
+      "",
+      `/w/${secrets.workspaceId}#k=${secrets.aesKeyBase64Url}`,
+    );
+
+    let capturedWs: MockWebSocket | null = null;
+    render(
+      <App
+        wsFactory={() => {
+          capturedWs = new MockWebSocket("viewer");
+          return capturedWs as unknown as WebSocket;
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-status-pill")).toHaveTextContent("Read-Only");
+    });
+
+    capturedWs!.onmessage?.(
+      new MessageEvent("message", {
+        data: JSON.stringify({ type: "workspace_terminated" }),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/session has been ended/i);
+    });
+  });
+
+  it("mirrors active left-panel document in split pane and removes right-top file selector", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: /open split pane/i }));
+    expect(screen.getByTestId("workspace-pane-1")).toHaveTextContent("workspace.json");
+    expect(screen.getByTestId("workspace-pane-2")).toHaveTextContent("workspace.json");
+    expect(screen.queryByLabelText("Pane 2 document")).not.toBeInTheDocument();
+
+    // Switching active document in sidebar updates both panes
+    const sidebar = screen.getByRole("complementary", { name: /documents sidebar/i });
+    fireEvent.click(within(sidebar).getByRole("button", { name: /^notes\.md$/i }));
+    const pane1 = screen.getByTestId("workspace-pane-1");
+    const pane2 = screen.getByTestId("workspace-pane-2");
+    expect(pane1).toHaveTextContent("notes.md");
+    expect(pane2).toHaveTextContent("notes.md");
+    expect(pane2).toHaveTextContent(/preview/i);
+
+    // Markdown split pane: editor only on left, formatted preview only on right (no toolbar)
+    expect(within(pane1).getByTestId("markdown-editor-pane")).toBeInTheDocument();
+    expect(within(pane1).queryByTestId("markdown-preview-pane")).not.toBeInTheDocument();
+    expect(within(pane1).queryByRole("group", { name: /markdown view mode/i })).not.toBeInTheDocument();
+    expect(within(pane2).getByTestId("markdown-preview-pane")).toBeInTheDocument();
+    expect(within(pane2).queryByTestId("markdown-editor-pane")).not.toBeInTheDocument();
+    expect(within(pane2).queryByRole("toolbar", { name: /markdown formatting/i })).not.toBeInTheDocument();
+
+    // Closing pane 2 exits split view
+    fireEvent.click(screen.getByRole("button", { name: /close pane 2/i }));
+    expect(screen.queryByTestId("workspace-pane-2")).not.toBeInTheDocument();
   });
 });

@@ -34,4 +34,5 @@ export type WsErrorCode =
   | "PAYLOAD_TOO_LARGE"
   | "INVALID_FRAME"
   | "NOT_FOUND"
-  | "LIMIT_EXCEEDED";
+  | "LIMIT_EXCEEDED"
+  | "WORKSPACE_TERMINATED";

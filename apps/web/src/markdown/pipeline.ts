@@ -398,7 +398,7 @@ export async function renderMarkdownToSafeHtml(
   hardenExternalLinks(hast);
 
   if (options?.highlightCode !== false) {
-    await applyShikiHighlighting(hast, options?.theme ?? "dark");
+    await applyShikiHighlighting(hast, options?.theme ?? "light");
   }
 
   return {

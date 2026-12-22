@@ -186,6 +186,25 @@ class InMemoryRelay {
         for (const peer of this.sockets.keys()) {
           peer.receiveText({ type: "snapshot_changed" });
         }
+        return;
+      }
+
+      if (msg.type === "workspace_terminate") {
+        const info = this.sockets.get(sender);
+        if (info?.role !== "editor") {
+          sender.receiveText({ type: "error", code: "FORBIDDEN_READ_ONLY", message: "Viewers cannot terminate workspace" });
+          return;
+        }
+        const peers = Array.from(this.sockets.keys());
+        this.sockets.clear();
+        this.updates = [];
+        this.checkpoint = null;
+        this.snapshots.clear();
+        this.lastSeq = 0;
+        for (const peer of peers) {
+          peer.receiveText({ type: "workspace_terminated" });
+          peer.close(4010, "WORKSPACE_TERMINATED");
+        }
       }
       return;
     }
@@ -725,5 +744,151 @@ describe("E2EESyncProvider", () => {
       const loaded = await a.store.load(secrets.workspaceId, secrets.aesKeyBytes);
       return loaded.checkpoint === null && loaded.lastSyncedSeq === 0;
     });
+  });
+
+  it("retains all documents across simulated page refresh after promotion and edits", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    const relay = new InMemoryRelay();
+    const store = new EncryptedIdbStore(`collab-ws-e2ee-refresh-${++dbCounter}`);
+    await store.open();
+    stores.push(store);
+
+    const doc1 = new WorkspaceDoc();
+    doc1.createInitialScratchpad();
+    const jsonMeta = doc1.listDocuments().find((d) => d.kind === "json")!;
+    const mdMeta = doc1.listDocuments().find((d) => d.kind === "markdown")!;
+
+    const provider1 = new E2EESyncProvider({
+      workspaceDoc: doc1,
+      secrets,
+      idbStore: store,
+      wsFactory: relay.createFactory(),
+    });
+    providers.push(provider1);
+    await provider1.connect();
+    await waitUntil(() => relay.lastSeq >= 1);
+
+    doc1.getDocumentText(jsonMeta.id)!.insert(0, " ");
+    await vi.advanceTimersByTimeAsync(LIMITS.UPDATE_BATCH_MS + 10);
+    await waitUntil(async () => {
+      const rec = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
+      return rec.checkpoint !== null && rec.checkpointSeq >= 2;
+    });
+
+    const expectedJson = doc1.getDocumentText(jsonMeta.id)!.toString();
+    const expectedMd = doc1.getDocumentText(mdMeta.id)!.toString();
+
+    // Simulate full page reload: destroy old provider & doc, create fresh instances sharing IDB + relay
+    provider1.destroy();
+    doc1.ydoc.destroy();
+
+    const doc2 = new WorkspaceDoc();
+    const provider2 = new E2EESyncProvider({
+      workspaceDoc: doc2,
+      secrets,
+      idbStore: store,
+      wsFactory: relay.createFactory(),
+    });
+    providers.push(provider2);
+    await provider2.connect();
+
+    expect(doc2.listDocuments()).toHaveLength(2);
+    expect(doc2.getDocumentText(jsonMeta.id)?.toString()).toBe(expectedJson);
+    expect(doc2.getDocumentText(mdMeta.id)?.toString()).toBe(expectedMd);
+  });
+
+  it("self-heals legacy IDB records where lastSyncedSeq > 0 but checkpoint is null", async () => {
+    const secrets = await generateWorkspaceSecrets();
+    const relay = new InMemoryRelay();
+    const store = new EncryptedIdbStore(`collab-ws-e2ee-legacy-${++dbCounter}`);
+    await store.open();
+    stores.push(store);
+
+    // Seed relay with a document at seq = 1
+    const seed = await makeProvider(secrets, relay);
+    const seedDocId = seed.doc.createDocument("persisted.json", "json", '{"ok":true}');
+    await seed.provider.connect();
+    await waitUntil(() => relay.lastSeq >= 1);
+    seed.provider.destroy();
+
+    // Write a legacy-style IDB record: lastSyncedSeq = 1, checkpoint = null, checkpointSeq = 0
+    await store.markSynced(secrets.workspaceId, relay.lastSeq);
+    const legacy = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
+    expect(legacy.lastSyncedSeq).toBe(relay.lastSeq);
+    expect(legacy.checkpoint).toBeNull();
+    expect(legacy.checkpointSeq).toBe(0);
+
+    // Reloading must send sinceSeq: 0 and restore the document from the server
+    const freshDoc = new WorkspaceDoc();
+    const sentAuthMsgs: ClientControlMessage[] = [];
+    const baseFactory = relay.createFactory();
+    const inspectingFactory = (url: string) => {
+      const ws = baseFactory(url) as unknown as MockSocket;
+      const origSend = ws.send.bind(ws);
+      ws.send = (data) => {
+        if (typeof data === "string" && data !== "ping") {
+          const parsed = JSON.parse(data) as ClientControlMessage;
+          if (parsed.type === "auth") sentAuthMsgs.push(parsed);
+        }
+        origSend(data);
+      };
+      return ws as unknown as WebSocket;
+    };
+
+    const freshProvider = new E2EESyncProvider({
+      workspaceDoc: freshDoc,
+      secrets,
+      idbStore: store,
+      wsFactory: inspectingFactory,
+    });
+    providers.push(freshProvider);
+    await freshProvider.connect();
+
+    expect(sentAuthMsgs[0]).toMatchObject({ type: "auth", sinceSeq: 0 });
+    await waitUntil(() => freshDoc.getDocumentText(seedDocId)?.toString() === '{"ok":true}');
+    expect(freshDoc.getDocumentText(seedDocId)?.toString()).toBe('{"ok":true}');
+  });
+
+  it("terminates workspace for editor, notifies peers without reconnecting, clears IDB, and blocks viewer", async () => {
+    const editorSecrets = await generateWorkspaceSecrets();
+    const viewerSecrets: WorkspaceSecrets = {
+      workspaceId: editorSecrets.workspaceId,
+      aesKeyBytes: editorSecrets.aesKeyBytes,
+      aesKeyBase64Url: editorSecrets.aesKeyBase64Url,
+      readToken: editorSecrets.readToken,
+      readTokenHash: editorSecrets.readTokenHash,
+      role: "viewer",
+    };
+    const relay = new InMemoryRelay();
+    const editor = await makeProvider(editorSecrets, relay);
+    const viewer = await makeProvider(viewerSecrets, relay);
+
+    editor.doc.createDocument("doc.json", "json", '{"x":1}');
+    await editor.provider.connect();
+    await viewer.provider.connect();
+
+    // Viewer cannot terminate
+    await expect(viewer.provider.terminateWorkspace()).rejects.toThrow(/read-only/i);
+
+    const peerTerminated = vi.fn();
+    viewer.provider.on("terminated", peerTerminated);
+
+    await editor.provider.terminateWorkspace();
+    await waitUntil(() => peerTerminated.mock.calls.length === 1);
+
+    expect(editor.provider.getStatus()).toBe("error");
+    expect(viewer.provider.getStatus()).toBe("error");
+
+    const editorIdb = await editor.store.load(editorSecrets.workspaceId, editorSecrets.aesKeyBytes);
+    const viewerIdb = await viewer.store.load(editorSecrets.workspaceId, editorSecrets.aesKeyBytes);
+    expect(editorIdb.checkpoint).toBeNull();
+    expect(editorIdb.lastSyncedSeq).toBe(0);
+    expect(viewerIdb.checkpoint).toBeNull();
+    expect(viewerIdb.lastSyncedSeq).toBe(0);
+
+    // Must not reconnect even after max backoff elapses
+    const socketsBefore = relay.sockets.size;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(relay.sockets.size).toBe(socketsBefore);
   });
 });

@@ -98,9 +98,9 @@ function loadTurnstileApi(): Promise<TurnstileApi> {
 function readStoredTheme(): "dark" | "light" {
   try {
     const val = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return val === "light" ? "light" : "dark";
+    return val === "dark" ? "dark" : "light";
   } catch {
-    return "dark";
+    return "light";
   }
 }
 
@@ -142,21 +142,19 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
       ? turnstileSiteKey
       : ((import.meta as unknown as { env?: { VITE_TURNSTILE_SITE_KEY?: string } }).env
           ?.VITE_TURNSTILE_SITE_KEY ?? DEFAULT_TURNSTILE_SITE_KEY);
-  const [isInitialWorkspacePath] = useState<boolean>(() => {
+  const [isInitialWorkspacePath, setIsInitialWorkspacePath] = useState<boolean>(() => {
     const initialPathname =
       typeof window !== "undefined" ? window.location.pathname : "/";
     return isWorkspaceRoute(initialPathname);
   });
 
-  const workspaceDocRef = useRef<WorkspaceDoc | null>(null);
-  if (!workspaceDocRef.current) {
+  const [workspaceDoc, setWorkspaceDoc] = useState<WorkspaceDoc>(() => {
     const doc = new WorkspaceDoc();
     if (!isInitialWorkspacePath) {
       doc.createInitialScratchpad();
     }
-    workspaceDocRef.current = doc;
-  }
-  const workspaceDoc = workspaceDocRef.current;
+    return doc;
+  });
 
   const [mode, setMode] = useState<"scratchpad" | "live">(
     isInitialWorkspacePath ? "live" : "scratchpad",
@@ -191,9 +189,6 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   const [pane1DocId, setPane1DocId] = useState<string | null>(
     () => workspaceDoc.listDocuments()[0]?.id ?? null,
   );
-  const [pane2DocId, setPane2DocId] = useState<string | null>(
-    () => workspaceDoc.listDocuments()[1]?.id ?? null,
-  );
   const [splitPaneOpen, setSplitPaneOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [pane1JsonDrawer, setPane1JsonDrawer] = useState<JsonDrawerTab>(null);
@@ -208,6 +203,9 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   const [shareOpen, setShareOpen] = useState(false);
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [endSessionOpen, setEndSessionOpen] = useState(false);
+  const [isEndingSession, setIsEndingSession] = useState(false);
+  const [endSessionError, setEndSessionError] = useState<string | null>(null);
 
   const idbStoreRef = useRef<EncryptedIdbStore | null>(null);
   const providerRef = useRef<E2EESyncProvider | null>(null);
@@ -252,10 +250,6 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         if (prev && nextDocs.some((d) => d.id === prev)) return prev;
         return nextDocs[0]?.id ?? null;
       });
-      setPane2DocId((prev) => {
-        if (prev && nextDocs.some((d) => d.id === prev)) return prev;
-        return null;
-      });
     };
 
     syncDocMeta();
@@ -289,6 +283,13 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
       });
       sync.on("storage", (stats) => {
         if (isMounted()) setStorageStats(stats);
+      });
+      sync.on("terminated", () => {
+        if (!isMounted()) return;
+        setUrlError(
+          "This collaborative workspace session has been ended and its encrypted server data has been deleted.",
+        );
+        setConnectionStatus("error");
       });
       sync.on("error", (err) => {
         if (!isMounted()) return;
@@ -338,7 +339,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
 
   // Hydrate live workspace if loaded at /w/<id>#k=...
   useEffect(() => {
-    if (!isInitialWorkspacePath) {
+    if (!isInitialWorkspacePath || !isWorkspaceRoute(window.location.pathname)) {
       return;
     }
 
@@ -540,23 +541,68 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   }, [turnstileOpen, effectiveTurnstileSiteKey, submitPromoteToLive]);
 
   const handleToggleSplitPane = useCallback(() => {
-    setSplitPaneOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setPane2DocId((curr) => {
-          if (curr && documents.some((d) => d.id === curr)) return curr;
-          const other = documents.find((d) => d.id !== pane1DocId);
-          return other?.id ?? documents[0]?.id ?? null;
-        });
-      }
-      return next;
-    });
-  }, [documents, pane1DocId]);
+    setSplitPaneOpen((prev) => !prev);
+  }, []);
 
   const handleOpenInPane2 = useCallback((docId: string) => {
-    setPane2DocId(docId);
+    setPane1DocId(docId);
     setSplitPaneOpen(true);
   }, []);
+
+  const handleConfirmEndSession = useCallback(async () => {
+    const activeProvider = providerRef.current;
+    if (!activeProvider || mode !== "live" || readOnly || isEndingSession) return;
+    setIsEndingSession(true);
+    setEndSessionError(null);
+    try {
+      await activeProvider.terminateWorkspace();
+      if (secrets?.workspaceId) {
+        await idbStoreRef.current?.clearWorkspace(secrets.workspaceId).catch(() => {});
+      }
+      activeProvider.destroy();
+      providerRef.current = null;
+      idbStoreRef.current?.close();
+      idbStoreRef.current = null;
+
+      const previousDoc = workspaceDoc;
+      window.history.replaceState(null, "", "/");
+
+      const freshDoc = new WorkspaceDoc();
+      freshDoc.createInitialScratchpad();
+      const freshDocs = freshDoc.listDocuments();
+
+      setIsInitialWorkspacePath(false);
+      setWorkspaceDoc(freshDoc);
+      setDocuments(freshDocs);
+      setWorkspaceName(freshDoc.getWorkspaceName());
+      setMode("scratchpad");
+      setSecrets(null);
+      setProvider(null);
+      setAuthoritativeRole(null);
+      setConnectionStatus("local");
+      setStorageStats({ checkpointBytes: 0, deltaBytes: 0, snapshotBytes: 0 });
+      setUrlError(null);
+      setSyncError(null);
+      setShareOpen(false);
+      setSnapshotsOpen(false);
+      setEndSessionOpen(false);
+      setEndSessionError(null);
+      setSplitPaneOpen(false);
+      setPane1DocId(freshDocs[0]?.id ?? null);
+      setCollaborators([
+        { clientId: 0, name: displayNameRef.current, color: userColor, isLocal: true },
+      ]);
+      queueMicrotask(() => {
+        previousDoc.ydoc.destroy();
+      });
+    } catch (err) {
+      setEndSessionError(
+        err instanceof Error ? err.message : "Failed to end workspace session",
+      );
+    } finally {
+      setIsEndingSession(false);
+    }
+  }, [mode, readOnly, isEndingSession, secrets, workspaceDoc, userColor]);
 
   const handleCreateDoc = useCallback(
     (name: string, kind: DocKind, initialContent = ""): void => {
@@ -641,6 +687,20 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
           }
         },
       },
+      ...(mode === "live" && !readOnly
+        ? [
+            {
+              id: "workspace:end-session",
+              category: "Workspace",
+              label: "End Session",
+              disabled: connectionStatus !== "synced",
+              onSelect: () => {
+                setEndSessionError(null);
+                setEndSessionOpen(true);
+              },
+            } satisfies CommandPaletteAction,
+          ]
+        : []),
       {
         id: "json:query",
         category: "JSON Tools",
@@ -663,13 +723,13 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
     sidebarOpen,
     readOnly,
     mode,
+    connectionStatus,
     handleToggleSplitPane,
     handlePromoteToLive,
     handleOpenJsonDrawer,
   ]);
 
   const pane1Doc = documents.find((d) => d.id === pane1DocId) ?? null;
-  const pane2Doc = documents.find((d) => d.id === pane2DocId) ?? null;
   const awareness = provider?.awareness ?? null;
 
   const renderDocumentPane = (
@@ -705,33 +765,19 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
               {doc.name}
             </span>
             <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-muted)]">
-              {doc.kind}
+              {doc.kind === "markdown" && paneNumber === 2 ? "preview" : doc.kind}
             </span>
           </div>
 
           {paneNumber === 2 && (
-            <div className="flex items-center gap-1.5">
-              <select
-                aria-label="Pane 2 document"
-                value={doc.id}
-                onChange={(e) => setPane2DocId(e.target.value)}
-                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
-              >
-                {documents.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                aria-label="Close pane 2"
-                onClick={() => setSplitPaneOpen(false)}
-                className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label="Close pane 2"
+              onClick={() => setSplitPaneOpen(false)}
+              className="rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
 
@@ -755,6 +801,10 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
                 awareness={awareness}
                 readOnly={readOnly}
                 theme={theme}
+                forcedViewMode={
+                  splitPaneOpen ? (paneNumber === 1 ? "edit" : "preview") : undefined
+                }
+                hideToolbar={splitPaneOpen && paneNumber === 2}
               />
             )}
           </ErrorBoundary>
@@ -789,7 +839,12 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         onOpenShare={() => setShareOpen(true)}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onPromoteToLive={() => void handlePromoteToLive()}
+        onEndSession={() => {
+          setEndSessionError(null);
+          setEndSessionOpen(true);
+        }}
         isPromoting={isPromoting}
+        isEndingSession={isEndingSession}
         promoteError={promoteError}
       />
 
@@ -843,7 +898,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
                   <FileSidebar
                     documents={documents}
                     pane1DocId={pane1DocId}
-                    pane2DocId={pane2DocId}
+                    pane2DocId={null}
                     splitPaneOpen={splitPaneOpen}
                     readOnly={readOnly}
                     onSelectPane1={(id) => setPane1DocId(id)}
@@ -862,14 +917,14 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
             )}
 
             <Panel id="main-workspace" order={2} defaultSize={80} minSize={30}>
-              {splitPaneOpen && pane2Doc ? (
+              {splitPaneOpen && pane1Doc ? (
                 <PanelGroup direction="horizontal" className="h-full w-full">
                   <Panel id="pane-1" order={1} defaultSize={50} minSize={20}>
                     {renderDocumentPane(pane1Doc, 1)}
                   </Panel>
                   <PanelResizeHandle className="w-1 bg-[var(--border-subtle)] transition-colors hover:bg-[var(--accent-primary)] print:hidden" />
                   <Panel id="pane-2" order={2} defaultSize={50} minSize={20}>
-                    {renderDocumentPane(pane2Doc, 2)}
+                    {renderDocumentPane(pane1Doc, 2)}
                   </Panel>
                 </PanelGroup>
               ) : (
@@ -901,6 +956,58 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         onClose={() => setCommandPaletteOpen(false)}
         actions={commandActions}
       />
+
+      {endSessionOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="End live workspace session"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-md rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-xs shadow-2xl">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                End Live Session?
+              </h2>
+              <button
+                type="button"
+                aria-label="Close end session dialog"
+                disabled={isEndingSession}
+                onClick={() => setEndSessionOpen(false)}
+                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="leading-relaxed text-[var(--text-secondary)]">
+              This permanently deletes the encrypted workspace from the server, disconnects all collaborators, and clears local cached copies. Existing Share Links will stop working immediately.
+            </p>
+            {endSessionError && (
+              <p role="alert" className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-[var(--accent-danger)]">
+                {endSessionError}
+              </p>
+            )}
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isEndingSession}
+                onClick={() => setEndSessionOpen(false)}
+                className="rounded border border-[var(--border-subtle)] px-3 py-1.5 font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isEndingSession}
+                onClick={() => void handleConfirmEndSession()}
+                className="rounded bg-[var(--accent-danger)] px-3 py-1.5 font-semibold text-white hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+              >
+                {isEndingSession ? "Ending…" : "End Session"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {turnstileOpen && (
         <div

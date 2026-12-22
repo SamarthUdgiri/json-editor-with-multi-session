@@ -28,7 +28,8 @@ export type ClientControlMessage =
     }
   | { type: "snapshot_list" }
   | { type: "snapshot_get"; id: string }
-  | { type: "snapshot_delete"; id: string };
+  | { type: "snapshot_delete"; id: string }
+  | { type: "workspace_terminate" };
 
 /** Text JSON control messages sent from WorkspaceDO to client. */
 export type ServerControlMessage =
@@ -70,6 +71,7 @@ export type ServerControlMessage =
       snapshotBytes: number;
     }
   | { type: "snapshot_changed" }
+  | { type: "workspace_terminated" }
   | { type: "error"; code: WsErrorCode; message?: string };
 
 const textEncoder = new TextEncoder();
