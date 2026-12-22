@@ -127,7 +127,7 @@ export function CodeEditorPane({
   language,
   readOnly = false,
   diagnostics = [],
-  theme = "dark",
+  theme = "light",
   onViewReady,
   className = "",
   ariaLabel,

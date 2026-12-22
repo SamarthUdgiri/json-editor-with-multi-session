@@ -59,6 +59,7 @@ describe("EncryptedIdbStore", () => {
     const record = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
     expect(record).toEqual({
       lastSyncedSeq: 0,
+      checkpointSeq: 0,
       checkpoint: null,
       outbox: [],
       updatedAt: 0,
@@ -104,6 +105,7 @@ describe("EncryptedIdbStore", () => {
     // Reload and verify decrypted values
     const loaded = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
     expect(loaded.lastSyncedSeq).toBe(12);
+    expect(loaded.checkpointSeq).toBe(12);
     expect(loaded.checkpoint).toEqual(checkpointPlain);
     expect(loaded.outbox).toEqual([outbox1Plain, outbox2Plain]);
     expect(loaded.updatedAt).toBeGreaterThan(0);
@@ -144,9 +146,49 @@ describe("EncryptedIdbStore", () => {
     loaded = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
     expect(loaded).toEqual({
       lastSyncedSeq: 0,
+      checkpointSeq: 0,
       checkpoint: null,
       outbox: [],
       updatedAt: 0,
     });
+  });
+
+  it("persists encrypted checkpoint and checkpointSeq when markSynced receives checkpoint state", async () => {
+    const store = new EncryptedIdbStore();
+    stores.push(store);
+    await store.open();
+    const secrets = await generateWorkspaceSecrets();
+
+    const u1 = Uint8Array.from(new TextEncoder().encode("edit-1"));
+    const cp1 = Uint8Array.from(new TextEncoder().encode("FULL_STATE_AT_SEQ_4"));
+
+    await store.appendOutbox(secrets.workspaceId, secrets.aesKeyBytes, u1);
+
+    // Calling markSynced without checkpoint must NOT advance checkpointSeq
+    await store.markSynced(secrets.workspaceId, 2, 0);
+    let loaded = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
+    expect(loaded.lastSyncedSeq).toBe(2);
+    expect(loaded.checkpointSeq).toBe(0);
+    expect(loaded.checkpoint).toBeNull();
+
+    // Calling markSynced WITH checkpoint persists encrypted bytes and advances checkpointSeq
+    await store.markSynced(secrets.workspaceId, 4, 1, {
+      aesKeyBytes: secrets.aesKeyBytes,
+      fullState: cp1,
+    });
+    const raw = await readRawRecord(secrets.workspaceId);
+    const rawCheckpointView = raw!.encryptedCheckpoint as ArrayBufferView;
+    const rawCheckpoint = new Uint8Array(
+      rawCheckpointView.buffer,
+      rawCheckpointView.byteOffset,
+      rawCheckpointView.byteLength,
+    );
+    expect(containsAsciiBytes(rawCheckpoint, "FULL_STATE_AT_SEQ_4")).toBe(false);
+
+    loaded = await store.load(secrets.workspaceId, secrets.aesKeyBytes);
+    expect(loaded.lastSyncedSeq).toBe(4);
+    expect(loaded.checkpointSeq).toBe(4);
+    expect(loaded.checkpoint).toEqual(cp1);
+    expect(loaded.outbox).toEqual([]);
   });
 });

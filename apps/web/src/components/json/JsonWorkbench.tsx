@@ -74,7 +74,7 @@ export function JsonWorkbench({
   docId,
   awareness = null,
   readOnly = false,
-  theme = "dark",
+  theme = "light",
   onCreateDocFromResult,
   activeDrawer,
   onOpenDrawer,

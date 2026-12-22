@@ -38,6 +38,8 @@ export interface MarkdownWorkbenchProps {
   awareness?: Awareness | null;
   readOnly?: boolean;
   theme?: "dark" | "light";
+  forcedViewMode?: MarkdownViewMode;
+  hideToolbar?: boolean;
 }
 
 type FormatAction =
@@ -389,9 +391,12 @@ export function MarkdownWorkbench({
   docName,
   awareness = null,
   readOnly = false,
-  theme = "dark",
+  theme = "light",
+  forcedViewMode,
+  hideToolbar = false,
 }: MarkdownWorkbenchProps) {
   const [viewMode, setViewMode] = useState<MarkdownViewMode>("split");
+  const effectiveViewMode = forcedViewMode ?? viewMode;
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [sourceText, setSourceText] = useState<string>(() => ytext.toString());
@@ -458,7 +463,7 @@ export function MarkdownWorkbench({
 
   // Inject sanitized HTML and lazily render Mermaid diagrams with per-block fallback
   useEffect(() => {
-    if (viewMode === "edit") {
+    if (effectiveViewMode === "edit") {
       return;
     }
     const container = previewBodyRef.current;
@@ -554,11 +559,11 @@ export function MarkdownWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [renderedHtml, theme, viewMode]);
+  }, [renderedHtml, theme, effectiveViewMode]);
 
   // Line-mapped synced scroll in Split mode
   useEffect(() => {
-    if (viewMode !== "split" || !editorView) {
+    if (effectiveViewMode !== "split" || !editorView) {
       return;
     }
     const previewEl = previewScrollRef.current;
@@ -672,7 +677,7 @@ export function MarkdownWorkbench({
       previewEl.removeEventListener("scroll", handlePreviewScroll);
       scrollSyncLockRef.current = null;
     };
-  }, [editorView, viewMode]);
+  }, [editorView, effectiveViewMode]);
 
   // Close Export menu on outside click or Escape
   useEffect(() => {
@@ -762,14 +767,16 @@ export function MarkdownWorkbench({
     window.print();
   };
 
-  const showEditor = viewMode === "split" || viewMode === "edit";
-  const showPreview = viewMode === "split" || viewMode === "preview";
+  const showEditor = effectiveViewMode === "split" || effectiveViewMode === "edit";
+  const showPreview = effectiveViewMode === "split" || effectiveViewMode === "preview";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Toolbar */}
+      {!hideToolbar && (
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 print:hidden">
         {/* View Mode Switcher */}
+        {forcedViewMode === undefined && (
         <div
           role="group"
           aria-label="Markdown view mode"
@@ -815,6 +822,7 @@ export function MarkdownWorkbench({
             Preview
           </button>
         </div>
+        )}
 
         {/* Formatting Toolbar */}
         <div
@@ -914,6 +922,7 @@ export function MarkdownWorkbench({
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Content Area: Optional Outline Drawer + Editor / Preview */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -963,14 +972,14 @@ export function MarkdownWorkbench({
 
         <div
           className={`grid min-h-0 flex-1 overflow-hidden ${
-            viewMode === "split" ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"
+            effectiveViewMode === "split" ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"
           }`}
         >
           {showEditor && (
             <div
               data-testid="markdown-editor-pane"
               className={`min-h-0 overflow-hidden print:hidden ${
-                viewMode === "split"
+                effectiveViewMode === "split"
                   ? "border-b border-[var(--border-subtle)] md:border-b-0 md:border-r"
                   : ""
               }`}

@@ -7,6 +7,7 @@ import {
   Moon,
   PanelLeft,
   Pencil,
+  Power,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -45,7 +46,9 @@ export interface HeaderBarProps {
   onOpenShare: () => void;
   onOpenCommandPalette: () => void;
   onPromoteToLive: () => void;
+  onEndSession?: () => void;
   isPromoting?: boolean;
+  isEndingSession?: boolean;
   promoteError?: string | null;
 }
 
@@ -119,7 +122,9 @@ export function HeaderBar({
   onOpenShare,
   onOpenCommandPalette,
   onPromoteToLive,
+  onEndSession,
   isPromoting = false,
+  isEndingSession = false,
   promoteError = null,
 }: HeaderBarProps) {
   const [editingName, setEditingName] = useState(false);
@@ -406,14 +411,32 @@ export function HeaderBar({
             </span>
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={onOpenShare}
-            className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] px-2.5 py-1 font-semibold text-slate-950 hover:bg-[var(--accent-primary-hover)]"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            <span>Share</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenShare}
+              className="inline-flex items-center gap-1.5 rounded bg-[var(--accent-primary)] px-2.5 py-1 font-semibold text-slate-950 hover:bg-[var(--accent-primary-hover)]"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share</span>
+            </button>
+            {!readOnly && onEndSession && (
+              <button
+                type="button"
+                disabled={connectionStatus !== "synced" || isEndingSession}
+                title={
+                  connectionStatus !== "synced"
+                    ? "Reconnect to end this live session"
+                    : "End session and delete workspace from server"
+                }
+                onClick={onEndSession}
+                className="inline-flex items-center gap-1.5 rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1 font-medium text-[var(--accent-danger)] hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>{isEndingSession ? "Ending…" : "End Session"}</span>
+              </button>
+            )}
+          </div>
         )}
 
         <button

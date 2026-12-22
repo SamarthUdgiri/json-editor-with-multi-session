@@ -42,6 +42,7 @@ export interface SyncProviderEvents {
   storage: (stats: StorageStats) => void;
   peers: (peerCount: number) => void;
   "snapshots-changed": () => void;
+  terminated: () => void;
   error: (err: { code?: WsErrorCode; message: string }) => void;
 }
 
@@ -135,9 +136,14 @@ export class E2EESyncProvider {
   private manuallyDisconnected = false;
   private fatalAuthError = false;
   private fatalNotFoundError = false;
+  private fatalTerminatedError = false;
+  private terminatedEmitted = false;
   private effectiveRole: "editor" | "viewer";
   private listenersAttached = false;
   private connectSessionId = 0;
+
+  private idbStateSyncScheduled = false;
+  private pendingIdbOutboxClear = 0;
 
   private incomingQueue: Promise<void> = Promise.resolve();
   private idbWriteQueue: Promise<void> = Promise.resolve();
@@ -151,6 +157,7 @@ export class E2EESyncProvider {
   private snapshotListWaiters: PendingRpc<SnapshotSummary[]>[] = [];
   private snapshotGetWaiters = new Map<string, PendingRpc<SnapshotPayload>>();
   private snapshotDeleteWaiters: PendingRpc<void>[] = [];
+  private terminateWaiter: PendingRpc<void> | null = null;
 
   private readonly eventListeners = new Map<keyof SyncProviderEvents, Set<(...args: unknown[]) => void>>();
 
@@ -225,6 +232,8 @@ export class E2EESyncProvider {
     this.manuallyDisconnected = false;
     this.fatalAuthError = false;
     this.fatalNotFoundError = false;
+    this.fatalTerminatedError = false;
+    this.terminatedEmitted = false;
     this.clearReconnectTimer();
     this.attachLifecycleListeners();
     this.setStatus("connecting");
@@ -258,8 +267,29 @@ export class E2EESyncProvider {
       }
       this.highestContiguousAppliedSeq = Math.max(
         this.highestContiguousAppliedSeq,
-        cached.lastSyncedSeq,
+        cached.checkpoint ? cached.checkpointSeq : 0,
       );
+
+      // Persist scratchpad documents immediately before connecting so an instant refresh
+      // right after promotion retains all documents even before the first update_ack.
+      if (
+        this.effectiveRole === "editor" &&
+        cached.checkpoint === null &&
+        cached.outbox.length === 0 &&
+        cached.lastSyncedSeq === 0 &&
+        this.workspaceDoc.ydoc.store.clients.size > 0
+      ) {
+        const initialState = Y.encodeStateAsUpdate(this.workspaceDoc.ydoc);
+        await this.idbStore.appendOutbox(
+          this.secrets.workspaceId,
+          this.secrets.aesKeyBytes,
+          initialState,
+        );
+      }
+
+      if (this.manuallyDisconnected || sessionId !== this.connectSessionId) {
+        return;
+      }
 
       this.openSocket(sessionId);
     } catch (err) {
@@ -317,6 +347,13 @@ export class E2EESyncProvider {
       this.compactionInFlight = false;
       this.inFlightOutboxCounts = [];
       this.pendingBatch = [];
+      if (event.code === 4010 || this.fatalTerminatedError) {
+        this.handleWorkspaceTerminated();
+        this.rejectAllPendingRpcs(new Error("Workspace session ended"));
+        this.rejectConnect(new Error("Workspace session ended"));
+        return;
+      }
+
       this.rejectAllPendingRpcs(new Error(`WebSocket closed (${event.code})`));
 
       if (this.manuallyDisconnected) {
@@ -330,8 +367,9 @@ export class E2EESyncProvider {
       }
 
       if (event.code === 4004 || this.fatalNotFoundError) {
+        this.fatalNotFoundError = true;
         this.setStatus("error");
-        void this.idbStore.clearWorkspace(this.secrets.workspaceId).catch(() => {});
+        this.enqueueClearWorkspace();
         this.rejectConnect(new Error("Workspace not found"));
         return;
       }
@@ -436,6 +474,60 @@ export class E2EESyncProvider {
 
   private enqueueIdbWrite(task: () => Promise<void>): void {
     this.idbWriteQueue = this.idbWriteQueue.then(task, task);
+  }
+
+  private enqueueClearWorkspace(): void {
+    this.idbStateSyncScheduled = false;
+    this.pendingIdbOutboxClear = 0;
+    this.enqueueIdbWrite(() =>
+      this.idbStore.clearWorkspace(this.secrets.workspaceId).catch(() => {}),
+    );
+  }
+
+  private scheduleIdbStateSync(clearOutboxCount = 0): void {
+    if (this.fatalNotFoundError || this.fatalTerminatedError) {
+      return;
+    }
+    this.pendingIdbOutboxClear += clearOutboxCount;
+    if (this.idbStateSyncScheduled) {
+      return;
+    }
+    this.idbStateSyncScheduled = true;
+    this.enqueueIdbWrite(async () => {
+      this.idbStateSyncScheduled = false;
+      const clearCount = this.pendingIdbOutboxClear;
+      this.pendingIdbOutboxClear = 0;
+      if (this.fatalNotFoundError || this.fatalTerminatedError) {
+        return;
+      }
+      const syncedSeq = this.highestContiguousAppliedSeq;
+      const fullState = Y.encodeStateAsUpdate(this.workspaceDoc.ydoc);
+      await this.idbStore.markSynced(this.secrets.workspaceId, syncedSeq, clearCount, {
+        aesKeyBytes: this.secrets.aesKeyBytes,
+        fullState,
+      });
+    });
+  }
+
+  private handleWorkspaceTerminated(): void {
+    this.fatalTerminatedError = true;
+    this.setStatus("error");
+    this.enqueueClearWorkspace();
+
+    const waiter = this.terminateWaiter;
+    this.terminateWaiter = null;
+    if (waiter) {
+      void this.idbWriteQueue.then(
+        () => waiter.resolve(),
+        () => waiter.resolve(),
+      );
+      return;
+    }
+
+    if (!this.terminatedEmitted) {
+      this.terminatedEmitted = true;
+      this.emit("terminated");
+    }
   }
 
   private enqueueSend(task: () => Promise<void>): Promise<void> {
@@ -577,9 +669,7 @@ export class E2EESyncProvider {
         Y.applyUpdate(this.workspaceDoc.ydoc, plain, REMOTE_ORIGIN);
         this.highestContiguousAppliedSeq = seq;
         this.pruneAndAdvanceContiguous();
-        this.enqueueIdbWrite(() =>
-          this.idbStore.markSynced(this.secrets.workspaceId, this.highestContiguousAppliedSeq, 0),
-        );
+        this.scheduleIdbStateSync(0);
       } else if (this.outOfOrderUpdates.size < MAX_OUT_OF_ORDER_UPDATES || this.outOfOrderUpdates.has(seq)) {
         // Buffer out-of-order updates (bounded) so compaction never includes an unapplied tail past a gap.
         this.outOfOrderUpdates.set(seq, plain);
@@ -679,13 +769,7 @@ export class E2EESyncProvider {
           this.ackedOwnSeqs.add(msg.seq);
         }
 
-        this.enqueueIdbWrite(() =>
-          this.idbStore.markSynced(
-            this.secrets.workspaceId,
-            this.highestContiguousAppliedSeq,
-            flushedCount,
-          ),
-        );
+        this.scheduleIdbStateSync(flushedCount);
 
         this.storageStats = {
           ...this.storageStats,
@@ -775,6 +859,11 @@ export class E2EESyncProvider {
         break;
       }
 
+      case "workspace_terminated": {
+        this.handleWorkspaceTerminated();
+        break;
+      }
+
       case "error": {
         const message = msg.message ?? msg.code;
         if (msg.code === "UNAUTHORIZED") {
@@ -783,11 +872,17 @@ export class E2EESyncProvider {
         } else if (msg.code === "NOT_FOUND" && this.status === "connecting") {
           this.fatalNotFoundError = true;
           this.setStatus("error");
-          void this.idbStore.clearWorkspace(this.secrets.workspaceId).catch(() => {});
+          this.enqueueClearWorkspace();
         }
         this.emit("error", { code: msg.code, message });
         this.compactionInFlight = false;
-        this.rejectOldestSnapshotRpc(new Error(message));
+        if (this.terminateWaiter) {
+          const waiter = this.terminateWaiter;
+          this.terminateWaiter = null;
+          waiter.reject(new Error(message));
+        } else {
+          this.rejectOldestSnapshotRpc(new Error(message));
+        }
         break;
       }
     }
@@ -946,6 +1041,22 @@ export class E2EESyncProvider {
     });
   }
 
+  /** Permanently terminates the live Workspace on the server (Editors only). */
+  async terminateWorkspace(): Promise<void> {
+    if (this.effectiveRole !== "editor") {
+      throw new Error("Viewers cannot terminate workspace (read-only)");
+    }
+    this.assertConnectedForRpc();
+    if (this.terminateWaiter) {
+      throw new Error("Workspace termination is already in progress");
+    }
+    return new Promise<void>((resolve, reject) => {
+      this.terminateWaiter = { resolve, reject };
+      const msg: ClientControlMessage = { type: "workspace_terminate" };
+      this.ws!.send(JSON.stringify(msg));
+    });
+  }
+
   /** Deletes a Snapshot by ID (Editors only). */
   async deleteSnapshot(id: string): Promise<void> {
     if (this.effectiveRole !== "editor") {
@@ -1031,6 +1142,11 @@ export class E2EESyncProvider {
     this.snapshotGetWaiters.clear();
     for (const waiter of this.snapshotDeleteWaiters) waiter.reject(err);
     this.snapshotDeleteWaiters = [];
+    if (this.terminateWaiter) {
+      const waiter = this.terminateWaiter;
+      this.terminateWaiter = null;
+      waiter.reject(err);
+    }
   }
 
   private startKeepalive(ws: WebSocket): void {
@@ -1082,6 +1198,7 @@ export class E2EESyncProvider {
       this.manuallyDisconnected ||
       this.fatalAuthError ||
       this.fatalNotFoundError ||
+      this.fatalTerminatedError ||
       this.reconnectTimer !== null
     ) {
       return;
