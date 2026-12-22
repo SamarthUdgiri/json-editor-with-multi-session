@@ -1,22 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { AlertCircle, FileJson, FileText, X } from "lucide-react";
-import {
-  generateWorkspaceSecrets,
-  parseShareFragment,
-  type WorkspaceSecrets,
-} from "./crypto/e2ee";
+import { generateWorkspaceSecrets, parseShareFragment, type WorkspaceSecrets } from "./crypto/e2ee";
 import { EncryptedIdbStore } from "./storage/encrypted-idb";
-import {
-  WorkspaceDoc,
-  type DocKind,
-  type WorkspaceDocumentMeta,
-} from "./collab/workspace-doc";
-import {
-  E2EESyncProvider,
-  type ConnectionStatus,
-  type StorageStats,
-} from "./collab/sync-provider";
+import { WorkspaceDoc, type DocKind, type WorkspaceDocumentMeta } from "./collab/workspace-doc";
+import { E2EESyncProvider, type ConnectionStatus, type StorageStats } from "./collab/sync-provider";
 import {
   AWARENESS_FALLBACK_COLORS,
   sanitizeAwarenessColor,
@@ -29,10 +17,7 @@ import { HeaderBar, type CollaboratorInfo } from "./components/HeaderBar";
 import { FileSidebar } from "./components/FileSidebar";
 import { ShareModal } from "./components/ShareModal";
 import { SnapshotsModal } from "./components/SnapshotsModal";
-import {
-  CommandPalette,
-  type CommandPaletteAction,
-} from "./components/CommandPalette";
+import { CommandPalette, type CommandPaletteAction } from "./components/CommandPalette";
 
 export const DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAGxOQWS5vvSPbjF3";
 export const TURNSTILE_ACTION = "create_workspace";
@@ -143,8 +128,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
       : ((import.meta as unknown as { env?: { VITE_TURNSTILE_SITE_KEY?: string } }).env
           ?.VITE_TURNSTILE_SITE_KEY ?? DEFAULT_TURNSTILE_SITE_KEY);
   const [isInitialWorkspacePath, setIsInitialWorkspacePath] = useState<boolean>(() => {
-    const initialPathname =
-      typeof window !== "undefined" ? window.location.pathname : "/";
+    const initialPathname = typeof window !== "undefined" ? window.location.pathname : "/";
     return isWorkspaceRoute(initialPathname);
   });
 
@@ -183,9 +167,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   const [documents, setDocuments] = useState<WorkspaceDocumentMeta[]>(() =>
     workspaceDoc.listDocuments(),
   );
-  const [workspaceName, setWorkspaceName] = useState<string>(() =>
-    workspaceDoc.getWorkspaceName(),
-  );
+  const [workspaceName, setWorkspaceName] = useState<string>(() => workspaceDoc.getWorkspaceName());
   const [pane1DocId, setPane1DocId] = useState<string | null>(
     () => workspaceDoc.listDocuments()[0]?.id ?? null,
   );
@@ -347,10 +329,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
     const isMounted = (): boolean => mounted;
 
     void (async () => {
-      const parsed = await parseShareFragment(
-        window.location.pathname,
-        window.location.hash,
-      );
+      const parsed = await parseShareFragment(window.location.pathname, window.location.hash);
       if (!mounted) return;
       if (!parsed) {
         setUrlError(
@@ -391,9 +370,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         colorLight: `${userColor}33`,
       });
     } else {
-      setCollaborators([
-        { clientId: 0, name: displayName, color: userColor, isLocal: true },
-      ]);
+      setCollaborators([{ clientId: 0, name: displayName, color: userColor, isLocal: true }]);
     }
   }, [provider, displayName, userColor]);
 
@@ -413,9 +390,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   }, []);
 
   const role: "editor" | "viewer" =
-    mode === "scratchpad"
-      ? "editor"
-      : (authoritativeRole ?? secrets?.role ?? "viewer");
+    mode === "scratchpad" ? "editor" : (authoritativeRole ?? secrets?.role ?? "viewer");
   const readOnly = role === "viewer";
 
   const submitPromoteToLive = useCallback(
@@ -445,9 +420,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
           const errPayload = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
-          throw new Error(
-            errPayload?.error || `Failed to create workspace (${response.status})`,
-          );
+          throw new Error(errPayload?.error || `Failed to create workspace (${response.status})`);
         }
 
         const livePath = `/w/${nextSecrets.workspaceId}#k=${nextSecrets.aesKeyBase64Url}&e=${nextSecrets.editToken}`;
@@ -462,9 +435,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         setShareOpen(true);
         return true;
       } catch (err) {
-        setPromoteError(
-          err instanceof Error ? err.message : "Failed to create live workspace",
-        );
+        setPromoteError(err instanceof Error ? err.message : "Failed to create live workspace");
         if (turnstileWidgetIdRef.current !== undefined) {
           turnstileApiRef.current?.reset?.(turnstileWidgetIdRef.current);
         }
@@ -596,9 +567,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         previousDoc.ydoc.destroy();
       });
     } catch (err) {
-      setEndSessionError(
-        err instanceof Error ? err.message : "Failed to end workspace session",
-      );
+      setEndSessionError(err instanceof Error ? err.message : "Failed to end workspace session");
     } finally {
       setIsEndingSession(false);
     }
@@ -649,8 +618,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
       {
         id: "theme:toggle",
         category: "Appearance",
-        label:
-          theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
+        label: theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
         onSelect: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
       },
       {
@@ -675,10 +643,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
       {
         id: "workspace:share",
         category: "Workspace",
-        label:
-          mode === "scratchpad"
-            ? "Create & Share Live Workspace"
-            : "Share Links",
+        label: mode === "scratchpad" ? "Create & Share Live Workspace" : "Share Links",
         onSelect: () => {
           if (mode === "scratchpad") {
             void handlePromoteToLive();
@@ -732,10 +697,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   const pane1Doc = documents.find((d) => d.id === pane1DocId) ?? null;
   const awareness = provider?.awareness ?? null;
 
-  const renderDocumentPane = (
-    doc: WorkspaceDocumentMeta | null,
-    paneNumber: 1 | 2,
-  ) => {
+  const renderDocumentPane = (doc: WorkspaceDocumentMeta | null, paneNumber: 1 | 2) => {
     if (!doc) {
       return (
         <div className="flex h-full items-center justify-center p-6 text-xs text-[var(--text-muted)]">
@@ -761,9 +723,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
             ) : (
               <FileText className="h-3.5 w-3.5 shrink-0 text-sky-400" />
             )}
-            <span className="truncate font-medium text-[var(--text-primary)]">
-              {doc.name}
-            </span>
+            <span className="truncate font-medium text-[var(--text-primary)]">{doc.name}</span>
             <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-muted)]">
               {doc.kind === "markdown" && paneNumber === 2 ? "preview" : doc.kind}
             </span>
@@ -801,9 +761,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
                 awareness={awareness}
                 readOnly={readOnly}
                 theme={theme}
-                forcedViewMode={
-                  splitPaneOpen ? (paneNumber === 1 ? "edit" : "preview") : undefined
-                }
+                forcedViewMode={splitPaneOpen ? (paneNumber === 1 ? "edit" : "preview") : undefined}
                 hideToolbar={splitPaneOpen && paneNumber === 2}
               />
             )}
@@ -888,13 +846,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
           <PanelGroup direction="horizontal" className="h-full w-full">
             {sidebarOpen && (
               <>
-                <Panel
-                  id="file-sidebar"
-                  order={1}
-                  defaultSize={20}
-                  minSize={12}
-                  maxSize={35}
-                >
+                <Panel id="file-sidebar" order={1} defaultSize={20} minSize={12} maxSize={35}>
                   <FileSidebar
                     documents={documents}
                     pane1DocId={pane1DocId}
@@ -935,11 +887,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         </main>
       )}
 
-      <ShareModal
-        open={shareOpen}
-        secrets={secrets}
-        onClose={() => setShareOpen(false)}
-      />
+      <ShareModal open={shareOpen} secrets={secrets} onClose={() => setShareOpen(false)} />
 
       <SnapshotsModal
         open={snapshotsOpen}
@@ -980,10 +928,15 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
               </button>
             </div>
             <p className="leading-relaxed text-[var(--text-secondary)]">
-              This permanently deletes the encrypted workspace from the server, disconnects all collaborators, and clears local cached copies. Existing Share Links will stop working immediately.
+              This permanently deletes the encrypted workspace from the server, disconnects all
+              collaborators, and clears local cached copies. Existing Share Links will stop working
+              immediately.
             </p>
             {endSessionError && (
-              <p role="alert" className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-[var(--accent-danger)]">
+              <p
+                role="alert"
+                className="mt-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-[var(--accent-danger)]"
+              >
                 {endSessionError}
               </p>
             )}
@@ -1030,7 +983,11 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div ref={turnstileContainerRef} data-testid="turnstile-widget" className="min-h-[65px]" />
+            <div
+              ref={turnstileContainerRef}
+              data-testid="turnstile-widget"
+              className="min-h-[65px]"
+            />
             {promoteError && (
               <p role="alert" className="mt-2 text-red-400">
                 {promoteError}

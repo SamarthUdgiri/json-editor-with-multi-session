@@ -83,12 +83,21 @@ function assertUint32(value: number, label: string): void {
   }
 }
 
-function assertOpcode(frame: Uint8Array, expectedOpcode: number, minLength: number, label: string): void {
+function assertOpcode(
+  frame: Uint8Array,
+  expectedOpcode: number,
+  minLength: number,
+  label: string,
+): void {
   if (frame.byteLength < minLength) {
-    throw new Error(`${label} frame truncated: expected at least ${minLength} bytes, got ${frame.byteLength}`);
+    throw new Error(
+      `${label} frame truncated: expected at least ${minLength} bytes, got ${frame.byteLength}`,
+    );
   }
   if (frame[0] !== expectedOpcode) {
-    throw new Error(`${label} frame opcode mismatch: expected 0x${expectedOpcode.toString(16)}, got 0x${frame[0].toString(16)}`);
+    throw new Error(
+      `${label} frame opcode mismatch: expected 0x${expectedOpcode.toString(16)}, got 0x${frame[0].toString(16)}`,
+    );
   }
 }
 
@@ -104,7 +113,12 @@ function decodeOpcodeFrame(frame: Uint8Array, expectedOpcode: number, label: str
   return frame.slice(1);
 }
 
-function encodeU32PrefixedFrame(opcode: number, value: number, payload: Uint8Array, label: string): Uint8Array {
+function encodeU32PrefixedFrame(
+  opcode: number,
+  value: number,
+  payload: Uint8Array,
+  label: string,
+): Uint8Array {
   assertUint32(value, label);
   const out = new Uint8Array(5 + payload.byteLength);
   out[0] = opcode;
@@ -181,11 +195,15 @@ export function encodeSnapshotCreateFrame(
     throw new RangeError(`Snapshot id UTF-8 byte length must be 1..255, got ${idBytes.byteLength}`);
   }
   if (encMeta.byteLength > 0xffff) {
-    throw new RangeError(`Snapshot encMeta byte length must be <= 65535, got ${encMeta.byteLength}`);
+    throw new RangeError(
+      `Snapshot encMeta byte length must be <= 65535, got ${encMeta.byteLength}`,
+    );
   }
 
   const headerLen = 4;
-  const out = new Uint8Array(headerLen + idBytes.byteLength + encMeta.byteLength + encBody.byteLength);
+  const out = new Uint8Array(
+    headerLen + idBytes.byteLength + encMeta.byteLength + encBody.byteLength,
+  );
   out[0] = Opcode.SNAPSHOT_CREATE;
   new DataView(out.buffer, out.byteOffset, out.byteLength).setUint16(1, encMeta.byteLength, false);
   out[3] = idBytes.byteLength;

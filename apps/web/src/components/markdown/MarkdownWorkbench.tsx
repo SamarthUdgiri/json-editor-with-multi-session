@@ -24,10 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { buildStandaloneHtmlDocument } from "../../markdown/export";
-import {
-  renderMarkdownToSafeHtml,
-  type TocHeading,
-} from "../../markdown/pipeline";
+import { renderMarkdownToSafeHtml, type TocHeading } from "../../markdown/pipeline";
 import { CodeEditorPane } from "../CodeEditorPane";
 
 export type MarkdownViewMode = "split" | "edit" | "preview";
@@ -42,15 +39,7 @@ export interface MarkdownWorkbenchProps {
   hideToolbar?: boolean;
 }
 
-type FormatAction =
-  | "bold"
-  | "italic"
-  | "heading"
-  | "code"
-  | "link"
-  | "table"
-  | "task"
-  | "callout";
+type FormatAction = "bold" | "italic" | "heading" | "code" | "link" | "table" | "task" | "callout";
 
 interface FormatToolbarItem {
   action: FormatAction;
@@ -102,11 +91,7 @@ function stripMarkdownExtension(name: string): string {
   return trimmed.replace(/\.(md|markdown|txt)$/i, "") || "document";
 }
 
-function triggerFileDownload(
-  filename: string,
-  content: string,
-  mimeType: string,
-): void {
+function triggerFileDownload(filename: string, content: string, mimeType: string): void {
   if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
     return;
   }
@@ -199,10 +184,7 @@ function computeLineForPreviewScrollTop(
     if (scrollTop >= curr.offsetTop && scrollTop <= next.offsetTop) {
       const span = Math.max(1, next.offsetTop - curr.offsetTop);
       const ratio = (scrollTop - curr.offsetTop) / span;
-      return Math.min(
-        totalLines,
-        Math.max(1, curr.line + ratio * (next.line - curr.line)),
-      );
+      return Math.min(totalLines, Math.max(1, curr.line + ratio * (next.line - curr.line)));
     }
   }
 
@@ -258,12 +240,7 @@ function applyMarkdownFormat(
     const { from, to } = state.selection.main;
     const selected = state.sliceDoc(from, to);
 
-    if (
-      action === "bold" ||
-      action === "italic" ||
-      action === "code" ||
-      action === "link"
-    ) {
+    if (action === "bold" || action === "italic" || action === "code" || action === "link") {
       const { insert, selStart, selEnd } = buildWrappedSnippet(action, selected);
       editorView.dispatch({
         changes: { from, to, insert },
@@ -326,11 +303,9 @@ function applyMarkdownFormat(
     const needsLeadingNewline = from > line.from ? "\n" : "";
 
     if (action === "table") {
-      const tableBlock = [
-        "| Column 1 | Column 2 |",
-        "| --- | --- |",
-        "| Value 1 | Value 2 |",
-      ].join("\n");
+      const tableBlock = ["| Column 1 | Column 2 |", "| --- | --- |", "| Value 1 | Value 2 |"].join(
+        "\n",
+      );
       const insert = `${needsLeadingNewline}${tableBlock}`;
       editorView.dispatch({
         changes: { from, to, insert },
@@ -369,8 +344,7 @@ function applyMarkdownFormat(
     callout: "> [!NOTE]\n> Callout text",
   };
   const snippet = fallbackSnippets[action];
-  const prefix =
-    ytext.length > 0 && !ytext.toString().endsWith("\n") ? "\n" : "";
+  const prefix = ytext.length > 0 && !ytext.toString().endsWith("\n") ? "\n" : "";
   const appendText = `${prefix}${snippet}`;
   if (ytext.doc) {
     ytext.doc.transact(() => {
@@ -525,10 +499,7 @@ export function MarkdownWorkbench({
 
         try {
           await mermaid.parse(definition);
-          const { svg, bindFunctions } = await mermaid.render(
-            diagramId,
-            definition,
-          );
+          const { svg, bindFunctions } = await mermaid.render(diagramId, definition);
           if (cancelled || !preEl.parentNode) {
             return;
           }
@@ -546,8 +517,7 @@ export function MarkdownWorkbench({
           if (cancelled || !preEl.parentNode) {
             return;
           }
-          const message =
-            err instanceof Error ? err.message : "Invalid Mermaid syntax.";
+          const message = err instanceof Error ? err.message : "Invalid Mermaid syntax.";
           const card = buildMermaidErrorCard(definition, message, sourceLine);
           preEl.replaceWith(card);
         }
@@ -590,10 +560,7 @@ export function MarkdownWorkbench({
       scrollSyncLockRef.current = "editor";
       releaseLockNextFrame();
 
-      const maxPreviewScroll = Math.max(
-        0,
-        previewEl.scrollHeight - previewEl.clientHeight,
-      );
+      const maxPreviewScroll = Math.max(0, previewEl.scrollHeight - previewEl.clientHeight);
       if (editorScrollDOM.scrollTop <= 0) {
         previewEl.scrollTop = 0;
         return;
@@ -635,10 +602,7 @@ export function MarkdownWorkbench({
         editorScrollDOM.scrollTop = 0;
         return;
       }
-      if (
-        previewEl.scrollTop + previewEl.clientHeight >=
-        previewEl.scrollHeight - 2
-      ) {
+      if (previewEl.scrollTop + previewEl.clientHeight >= previewEl.scrollHeight - 2) {
         editorScrollDOM.scrollTop = maxEditorScroll;
         return;
       }
@@ -649,10 +613,7 @@ export function MarkdownWorkbench({
         markers,
         editorView.state.doc.lines,
       );
-      const lineNumber = Math.max(
-        1,
-        Math.min(editorView.state.doc.lines, Math.floor(targetLine)),
-      );
+      const lineNumber = Math.max(1, Math.min(editorView.state.doc.lines, Math.floor(targetLine)));
       const lineInfo = editorView.state.doc.line(lineNumber);
       const block = editorView.lineBlockAt(lineInfo.from);
       const fraction = targetLine - Math.floor(targetLine);
@@ -685,10 +646,7 @@ export function MarkdownWorkbench({
       return;
     }
     const handlePointerDown = (event: MouseEvent): void => {
-      if (
-        exportMenuRef.current &&
-        !exportMenuRef.current.contains(event.target as Node)
-      ) {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
         setExportMenuOpen(false);
       }
     };
@@ -712,20 +670,13 @@ export function MarkdownWorkbench({
   const handleJumpToHeading = (heading: TocHeading): void => {
     if (previewBodyRef.current) {
       const target =
-        previewBodyRef.current.querySelector<HTMLElement>(
-          `#${CSS.escape(heading.id)}`,
-        ) ??
-        previewBodyRef.current.querySelector<HTMLElement>(
-          `[data-source-line="${heading.line}"]`,
-        );
+        previewBodyRef.current.querySelector<HTMLElement>(`#${CSS.escape(heading.id)}`) ??
+        previewBodyRef.current.querySelector<HTMLElement>(`[data-source-line="${heading.line}"]`);
       target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     }
 
     if (editorView) {
-      const lineNum = Math.max(
-        1,
-        Math.min(heading.line, editorView.state.doc.lines),
-      );
+      const lineNum = Math.max(1, Math.min(heading.line, editorView.state.doc.lines));
       const lineInfo = editorView.state.doc.line(lineNum);
       editorView.dispatch({
         selection: { anchor: lineInfo.from },
@@ -750,16 +701,8 @@ export function MarkdownWorkbench({
       const result = await renderMarkdownToSafeHtml(sourceText, { theme });
       bodyHtml = result.html;
     }
-    const standalone = buildStandaloneHtmlDocument(
-      docName || base,
-      bodyHtml,
-      theme,
-    );
-    triggerFileDownload(
-      `${base}.html`,
-      standalone,
-      "text/html;charset=utf-8",
-    );
+    const standalone = buildStandaloneHtmlDocument(docName || base, bodyHtml, theme);
+    triggerFileDownload(`${base}.html`, standalone, "text/html;charset=utf-8");
   };
 
   const handlePrintPdf = (): void => {
@@ -774,154 +717,154 @@ export function MarkdownWorkbench({
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Toolbar */}
       {!hideToolbar && (
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 print:hidden">
-        {/* View Mode Switcher */}
-        {forcedViewMode === undefined && (
-        <div
-          role="group"
-          aria-label="Markdown view mode"
-          className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={viewMode === "split"}
-            onClick={() => setViewMode("split")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
-              viewMode === "split"
-                ? "bg-[var(--accent-primary)] text-slate-950"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Columns2 className="h-3.5 w-3.5" />
-            Split
-          </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === "edit"}
-            onClick={() => setViewMode("edit")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
-              viewMode === "edit"
-                ? "bg-[var(--accent-primary)] text-slate-950"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === "preview"}
-            onClick={() => setViewMode("preview")}
-            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
-              viewMode === "preview"
-                ? "bg-[var(--accent-primary)] text-slate-950"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Eye className="h-3.5 w-3.5" />
-            Preview
-          </button>
-        </div>
-        )}
-
-        {/* Formatting Toolbar */}
-        <div
-          role="toolbar"
-          aria-label="Markdown formatting"
-          className="flex flex-wrap items-center gap-1"
-        >
-          {FORMAT_TOOLBAR_ITEMS.map(({ action, label, title, Icon }) => (
-            <button
-              key={action}
-              type="button"
-              title={title}
-              aria-label={label}
-              disabled={readOnly}
-              onClick={() => {
-                if (readOnly) return;
-                applyMarkdownFormat(action, editorView, ytext);
-              }}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 print:hidden">
+          {/* View Mode Switcher */}
+          {forcedViewMode === undefined && (
+            <div
+              role="group"
+              aria-label="Markdown view mode"
+              className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5"
             >
-              <Icon className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">{label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Outline Toggle + Export Menu */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-pressed={outlineOpen}
-            aria-expanded={outlineOpen}
-            onClick={() => setOutlineOpen((open) => !open)}
-            className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs ${
-              outlineOpen
-                ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]"
-                : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            }`}
-          >
-            <ListTree className="h-3.5 w-3.5" />
-            Outline
-            {toc.length > 0 && (
-              <span className="rounded-full bg-[var(--bg-elevated)] px-1.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                {toc.length}
-              </span>
-            )}
-          </button>
-
-          <div ref={exportMenuRef} className="relative">
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={exportMenuOpen}
-              onClick={() => setExportMenuOpen((open) => !open)}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export
-              <ChevronDown className="h-3 w-3" />
-            </button>
-
-            {exportMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Export options"
-                className="absolute right-0 z-30 mt-1 w-52 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-1 shadow-lg"
+              <button
+                type="button"
+                aria-pressed={viewMode === "split"}
+                onClick={() => setViewMode("split")}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
+                  viewMode === "split"
+                    ? "bg-[var(--accent-primary)] text-slate-950"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handleExportMarkdown}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                <Columns2 className="h-3.5 w-3.5" />
+                Split
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "edit"}
+                onClick={() => setViewMode("edit")}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
+                  viewMode === "edit"
+                    ? "bg-[var(--accent-primary)] text-slate-950"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "preview"}
+                onClick={() => setViewMode("preview")}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
+                  viewMode === "preview"
+                    ? "bg-[var(--accent-primary)] text-slate-950"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Preview
+              </button>
+            </div>
+          )}
+
+          {/* Formatting Toolbar */}
+          <div
+            role="toolbar"
+            aria-label="Markdown formatting"
+            className="flex flex-wrap items-center gap-1"
+          >
+            {FORMAT_TOOLBAR_ITEMS.map(({ action, label, title, Icon }) => (
+              <button
+                key={action}
+                type="button"
+                title={title}
+                aria-label={label}
+                disabled={readOnly}
+                onClick={() => {
+                  if (readOnly) return;
+                  applyMarkdownFormat(action, editorView, ytext);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Outline Toggle + Export Menu */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={outlineOpen}
+              aria-expanded={outlineOpen}
+              onClick={() => setOutlineOpen((open) => !open)}
+              className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs ${
+                outlineOpen
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]"
+                  : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              }`}
+            >
+              <ListTree className="h-3.5 w-3.5" />
+              Outline
+              {toc.length > 0 && (
+                <span className="rounded-full bg-[var(--bg-elevated)] px-1.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                  {toc.length}
+                </span>
+              )}
+            </button>
+
+            <div ref={exportMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => setExportMenuOpen((open) => !open)}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export
+                <ChevronDown className="h-3 w-3" />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Export options"
+                  className="absolute right-0 z-30 mt-1 w-52 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-1 shadow-lg"
                 >
-                  <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  Export Markdown (.md)
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handleExportHtml()}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <FileCode2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  Export HTML (.html)
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={handlePrintPdf}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                >
-                  <Printer className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  Print / Save as PDF
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleExportMarkdown}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Export Markdown (.md)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExportHtml()}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Export HTML (.html)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handlePrintPdf}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                    Print / Save as PDF
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
       )}
 
       {/* Main Content Area: Optional Outline Drawer + Editor / Preview */}
@@ -946,9 +889,7 @@ export function MarkdownWorkbench({
             </div>
 
             {toc.length === 0 ? (
-              <p className="text-xs text-[var(--text-muted)]">
-                No headings (H1–H4) found.
-              </p>
+              <p className="text-xs text-[var(--text-muted)]">No headings (H1–H4) found.</p>
             ) : (
               <nav aria-label="Document headings" className="space-y-0.5">
                 {toc.map((heading) => (

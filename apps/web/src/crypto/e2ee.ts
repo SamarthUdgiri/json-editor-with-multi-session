@@ -1,8 +1,4 @@
-import {
-  HKDF_READ_AUTH_INFO,
-  WORKSPACE_ID_REGEX,
-  type FrameKind,
-} from "@collab-ws/shared";
+import { HKDF_READ_AUTH_INFO, WORKSPACE_ID_REGEX, type FrameKind } from "@collab-ws/shared";
 
 const AES_KEY_BYTES = 32;
 const WORKSPACE_ID_BYTES = 16;
@@ -45,7 +41,8 @@ export function base64UrlToBytes(input: string): Uint8Array {
   if (!BASE64URL_REGEX.test(input) || input.length % 4 === 1) {
     throw new Error("Invalid base64url string");
   }
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  const padded =
+    input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -66,7 +63,10 @@ export async function sha256Hex(input: string): Promise<string> {
 }
 
 /** Derives the 256-bit readToken using HKDF-SHA-256 bound to workspaceId. */
-export async function deriveReadToken(aesKeyBytes: Uint8Array, workspaceId: string): Promise<string> {
+export async function deriveReadToken(
+  aesKeyBytes: Uint8Array,
+  workspaceId: string,
+): Promise<string> {
   if (aesKeyBytes.byteLength !== AES_KEY_BYTES) {
     throw new RangeError(`Expected ${AES_KEY_BYTES}-byte AES key, got ${aesKeyBytes.byteLength}`);
   }
@@ -226,11 +226,7 @@ export interface DecryptFrameOptions {
   maxOutputBytes?: number;
 }
 
-function buildFrameAad(
-  workspaceId: string,
-  frameKind: FrameKind,
-  aadContext?: string,
-): Uint8Array {
+function buildFrameAad(workspaceId: string, frameKind: FrameKind, aadContext?: string): Uint8Array {
   const aadStr =
     aadContext !== undefined && aadContext.length > 0
       ? `${workspaceId}:${frameKind}:${aadContext}`

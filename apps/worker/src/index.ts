@@ -290,8 +290,9 @@ export default {
 
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
-      const isSchemaWorkerAsset =
-        /^\/assets\/json-schema\.worker-[A-Za-z0-9_-]+\.js$/.test(url.pathname);
+      const isSchemaWorkerAsset = /^\/assets\/json-schema\.worker-[A-Za-z0-9_-]+\.js$/.test(
+        url.pathname,
+      );
       return withSecurityHeaders(assetRes, env, isSchemaWorkerAsset);
     }
     return withSecurityHeaders(new Response("Not Found", { status: 404 }), env);

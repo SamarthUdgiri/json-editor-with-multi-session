@@ -106,8 +106,8 @@ export function ShareModal({ open, secrets, onClose }: ShareModalProps) {
               </div>
             ) : (
               <p className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-[var(--text-muted)]">
-                You opened a View-Only link, so the Editor capability token (
-                <code>#e=</code>) is not available in this session.
+                You opened a View-Only link, so the Editor capability token (<code>#e=</code>) is
+                not available in this session.
               </p>
             )}
           </div>
@@ -154,10 +154,10 @@ export function ShareModal({ open, secrets, onClose }: ShareModalProps) {
               How URL #fragment E2EE protects your data
             </div>
             <p>
-              The decryption key (<code>#k=...</code>) and edit token (<code>&amp;e=...</code>)
-              stay strictly inside the URL <code>#fragment</code>. Browsers never send URL
-              fragments in HTTP requests or <code>Referer</code> headers, so the server only
-              relays encrypted ciphertext it cannot decrypt.
+              The decryption key (<code>#k=...</code>) and edit token (<code>&amp;e=...</code>) stay
+              strictly inside the URL <code>#fragment</code>. Browsers never send URL fragments in
+              HTTP requests or <code>Referer</code> headers, so the server only relays encrypted
+              ciphertext it cannot decrypt.
             </p>
           </div>
         </div>

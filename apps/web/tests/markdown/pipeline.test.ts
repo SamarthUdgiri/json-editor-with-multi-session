@@ -82,7 +82,7 @@ describe("markdown pipeline", () => {
 
   it("strips XSS vectors while preserving KaTeX classes and language-mermaid blocks (Review Focus #3)", async () => {
     const markdown = [
-      '<script>alert(1)</script>',
+      "<script>alert(1)</script>",
       "",
       '<img src=x onerror="alert(1)">',
       "",
@@ -151,7 +151,7 @@ describe("markdown pipeline", () => {
 
 describe("buildStandaloneHtmlDocument", () => {
   it("emits complete self-contained HTML without executing unescaped scripts", () => {
-    const maliciousTitle = 'Doc </title><script>alert(1)</script>';
+    const maliciousTitle = "Doc </title><script>alert(1)</script>";
     const bodyWithXss =
       '<h1>Safe Heading</h1><p>Text</p><script>alert(2)</script><img src="https://example.com/a.png" onerror="alert(3)"><a href="javascript:alert(4)">bad</a>';
 

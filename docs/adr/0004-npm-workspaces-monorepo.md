@@ -9,6 +9,7 @@ The project pairs a browser React 19 SPA (`jsdom` + DOM APIs) with a Cloudflare 
 ## Decision
 
 Organize the repository as a native `npm` workspaces monorepo:
+
 - `packages/shared` (`@collab-ws/shared`) — zero-dependency TypeScript constants and binary/control wire-protocol codecs.
 - `apps/web` (`@collab-ws/web`) — React 19 + Vite + Tailwind SPA, CodeMirror 6, Yjs, JSON/Markdown tooling, and browser E2EE crypto/IndexedDB. Locally, Vite (`:5173`) proxies `/api` (HTTP + WebSocket) to `wrangler dev` (`:8787`).
 - `apps/worker` (`@collab-ws/worker`) — Cloudflare Worker entrypoint + `WorkspaceDO` SQLite Durable Object, whose `wrangler.jsonc` serves `../web/dist` via Workers Static Assets in production.

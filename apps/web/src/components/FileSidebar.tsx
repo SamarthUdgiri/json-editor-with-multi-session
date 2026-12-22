@@ -1,14 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { LIMITS } from "@collab-ws/shared";
-import {
-  Columns2,
-  FileJson,
-  FilePlus2,
-  FileText,
-  Pencil,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { Columns2, FileJson, FilePlus2, FileText, Pencil, Trash2, Upload } from "lucide-react";
 import type { DocKind, WorkspaceDocumentMeta } from "../collab/workspace-doc";
 
 export interface FileSidebarProps {
@@ -122,9 +114,7 @@ export function FileSidebar({
         onCreateDoc(file.name, kind, text);
         count += 1;
       } catch (err) {
-        setUploadError(
-          err instanceof Error ? err.message : `Failed to import "${file.name}".`,
-        );
+        setUploadError(err instanceof Error ? err.message : `Failed to import "${file.name}".`);
         break;
       }
     }
@@ -157,8 +147,7 @@ export function FileSidebar({
           onClick={() => startCreate("json")}
           className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <FilePlus2 className="h-3 w-3" />
-          + JSON
+          <FilePlus2 className="h-3 w-3" />+ JSON
         </button>
         <button
           type="button"
@@ -166,8 +155,7 @@ export function FileSidebar({
           onClick={() => startCreate("markdown")}
           className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <FilePlus2 className="h-3 w-3" />
-          + MD
+          <FilePlus2 className="h-3 w-3" />+ MD
         </button>
         <button
           type="button"
@@ -222,16 +210,17 @@ export function FileSidebar({
       )}
 
       {uploadError && (
-        <div role="alert" className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+        <div
+          role="alert"
+          className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300"
+        >
           {uploadError}
         </div>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {documents.length === 0 ? (
-          <p className="px-2 py-4 text-center text-[var(--text-muted)]">
-            No documents yet.
-          </p>
+          <p className="px-2 py-4 text-center text-[var(--text-muted)]">No documents yet.</p>
         ) : (
           <ul className="space-y-0.5">
             {documents.map((doc) => {

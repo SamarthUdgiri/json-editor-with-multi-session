@@ -61,14 +61,7 @@ function formatJsonPath(path: JsonPath): string {
 
 function jsonPathToPointer(path: JsonPath): string {
   if (path.length === 0) return "/";
-  return (
-    "/" +
-    path
-      .map((seg) =>
-        String(seg).replace(/~/g, "~0").replace(/\//g, "~1"),
-      )
-      .join("/")
-  );
+  return "/" + path.map((seg) => String(seg).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
 }
 
 function getValueType(value: unknown): JsonValueType {
@@ -91,7 +84,11 @@ function getValueType(value: unknown): JsonValueType {
 function coerceValueForType(raw: unknown, nextType: JsonValueType): unknown {
   switch (nextType) {
     case "string":
-      return raw === null || raw === undefined ? "" : typeof raw === "object" ? JSON.stringify(raw) : String(raw);
+      return raw === null || raw === undefined
+        ? ""
+        : typeof raw === "object"
+          ? JSON.stringify(raw)
+          : String(raw);
     case "number": {
       if (typeof raw === "number") return raw;
       const n = Number(raw);
@@ -141,11 +138,7 @@ function formatPrimitiveDisplay(value: unknown, valueType: JsonValueType): strin
   return String(value);
 }
 
-function matchesSearchRecursive(
-  keyLabel: string,
-  value: unknown,
-  needle: string,
-): boolean {
+function matchesSearchRecursive(keyLabel: string, value: unknown, needle: string): boolean {
   if (!needle) return true;
   if (keyLabel.toLowerCase().includes(needle)) return true;
   if (value === null || typeof value !== "object") {
@@ -271,8 +264,8 @@ export function JsonTreeView({
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
               Invalid JSON ({parsed.parseErrors.length || 1} syntax issue
-              {parsed.parseErrors.length === 1 ? "" : "s"}). Tree view is paused
-              non-destructively so your source text stays intact.
+              {parsed.parseErrors.length === 1 ? "" : "s"}). Tree view is paused non-destructively
+              so your source text stays intact.
             </span>
           </div>
           <button
@@ -286,9 +279,7 @@ export function JsonTreeView({
           </button>
         </div>
         {repairError && (
-          <p className="text-xs text-red-400">
-            Could not automatically repair JSON: {repairError}
-          </p>
+          <p className="text-xs text-red-400">Could not automatically repair JSON: {repairError}</p>
         )}
       </div>
     );
@@ -361,9 +352,7 @@ export function JsonTreeView({
   };
 
   const useVirtual = flatNodes.length > VIRTUAL_THRESHOLD;
-  const startIdx = useVirtual
-    ? Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - 5)
-    : 0;
+  const startIdx = useVirtual ? Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - 5) : 0;
   const endIdx = useVirtual
     ? Math.min(
         flatNodes.length,
@@ -530,9 +519,7 @@ export function JsonTreeView({
                       onClick={() => {
                         if (readOnly) return;
                         setEditingValuePath(node.pathStr);
-                        setEditingValueDraft(
-                          node.value === null ? "null" : String(node.value),
-                        );
+                        setEditingValueDraft(node.value === null ? "null" : String(node.value));
                       }}
                       className={`rounded px-1 text-left hover:bg-[var(--bg-elevated)] disabled:cursor-default disabled:hover:bg-transparent ${
                         node.valueType === "string"

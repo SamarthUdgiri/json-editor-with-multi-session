@@ -300,10 +300,7 @@ export function offsetToLineColumnIndexed(
   };
 }
 
-function resolveErrorNode(
-  root: Node,
-  err: ErrorObject,
-): { node: Node; diagnosticPath: string } {
+function resolveErrorNode(root: Node, err: ErrorObject): { node: Node; diagnosticPath: string } {
   const basePath = pointerToAstPath(root, err.instancePath);
 
   if (err.keyword === "additionalProperties") {
@@ -321,8 +318,7 @@ function resolveErrorNode(
     }
   }
 
-  const targetNode =
-    (basePath.length > 0 ? findNodeAtLocation(root, basePath) : root) ?? root;
+  const targetNode = (basePath.length > 0 ? findNodeAtLocation(root, basePath) : root) ?? root;
   return {
     node: targetNode,
     diagnosticPath: err.instancePath || "/",

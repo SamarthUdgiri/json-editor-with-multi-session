@@ -12,8 +12,12 @@ Zero-knowledge E2EE collaborative `.json` / `.md` workbench (`npm` workspaces: `
 ## Verification
 
 Before claiming work is complete, run:
+
+- `npm run format:check` (run `npm run format` to apply Prettier formatting)
+- `npm run lint` (run `npm run lint:fix` for auto-fixable ESLint issues)
 - `npm run typecheck`
 - `npm test`
+- `npm run fallow` (full codebase dead-code, duplication, and complexity scan; use `npx fallow audit --base main` when checking only newly introduced issues on a branch)
 - `npm exec -w @collab-ws/worker -- wrangler deploy --dry-run` (when modifying Worker, `wrangler.jsonc`, or build/static asset output)
 
 ## Project Invariants & Pointers
@@ -23,11 +27,14 @@ Before claiming work is complete, run:
 - **Zero-knowledge E2EE & auth**: Read `docs/adr/0002-e2ee-capability-links.md` before touching auth, Share Links, crypto, or IndexedDB. Keep `#k` and `#e` strictly in the URL `#fragment`, authenticate WebSockets in the first frame, and encrypt browser IndexedDB payloads with AES-256-GCM.
 - **Editor & CRDT patching**: Read `docs/adr/0003-codemirror-yjs-unified-editor.md` before changing JSON Tree/Table or Markdown editors. Apply structural JSON edits as minimal `jsonc-parser` source-offset patches to `Y.Text` inside a single `ydoc.transact()`.
 - **Workspace boundaries**: Read `docs/adr/0004-npm-workspaces-monorepo.md` before adding cross-package imports or globals. Keep `packages/shared` zero-dependency and keep DOM (`apps/web`) and `workerd` (`apps/worker`) types isolated.
+- **Linting, formatting & static analysis**: Root configs (`eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `.fallowrc.json`) govern all workspaces, with tool `devDependencies` kept strictly in root `package.json` (never in `packages/shared`). Keep per-workspace ESLint globals isolated (`shared` Node, `web` browser/worker + React hooks/refresh, `worker` serviceworker) and keep generated `apps/worker/worker-configuration.d.ts` ignored by all three tools.
 
 <!-- caveman-begin -->
+
 Respond terse like smart caveman. All technical substance stay. Only fluff die.
 
 Rules:
+
 - Answer first: Answer, then reason, then next step.
 - Kill ceremony: No greeting, hedging, pleasantries, recap, or closer.
 - Short word: "fix" not "implement a solution for".

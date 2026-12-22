@@ -81,7 +81,10 @@ describe("JsonWorkbench & JSON UI components", () => {
 
     // Switch to Table view
     fireEvent.click(screen.getByRole("button", { name: /^table$/i }));
-    expect(screen.getByRole("button", { name: /^table$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^table$/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
@@ -316,8 +319,14 @@ describe("JsonWorkbench & JSON UI components", () => {
     expect(screen.getByRole("button", { name: /open as new document/i })).toBeDisabled();
 
     // Compare view keeps target selection active while Apply is disabled
-    const rightId = wsDoc.createDocument("other.json", "json", JSON.stringify([{ name: "Bob", active: false }]));
-    const { container } = render(<JsonCompareView workspaceDoc={wsDoc} leftDocId={docId} readOnly={true} />);
+    const rightId = wsDoc.createDocument(
+      "other.json",
+      "json",
+      JSON.stringify([{ name: "Bob", active: false }]),
+    );
+    const { container } = render(
+      <JsonCompareView workspaceDoc={wsDoc} leftDocId={docId} readOnly={true} />,
+    );
     const selects = container.querySelectorAll("select");
     expect(selects.length).toBeGreaterThan(0);
     fireEvent.change(selects[0], { target: { value: rightId } });

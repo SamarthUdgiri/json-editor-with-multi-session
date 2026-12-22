@@ -70,10 +70,7 @@ export function sanitizeAwarenessStates(awareness: Awareness): void {
     const userRecord = rawUser as Record<string, unknown>;
     const safeColor = sanitizeAwarenessColor(userRecord.color, fallbackColor);
     const baseSixHex = safeColor.slice(0, 7);
-    const safeColorLight = sanitizeAwarenessColor(
-      userRecord.colorLight,
-      `${baseSixHex}33`,
-    );
+    const safeColorLight = sanitizeAwarenessColor(userRecord.colorLight, `${baseSixHex}33`);
     const safeName = sanitizeAwarenessName(userRecord.name, "Collaborator");
 
     (state as Record<string, unknown>).user = {

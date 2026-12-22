@@ -18,7 +18,10 @@ function sanitizeHtmlBody(bodyHtml: string): string {
   const fragment = fromHtmlIsomorphic(bodyHtml, { fragment: true });
   const safeTree = sanitize(fragment, markdownSanitizeSchema) as Root;
   visit(safeTree, "element", (node: Element) => {
-    if (typeof node.properties?.id === "string" && node.properties.id.startsWith("user-content-user-content-")) {
+    if (
+      typeof node.properties?.id === "string" &&
+      node.properties.id.startsWith("user-content-user-content-")
+    ) {
       node.properties.id = node.properties.id.slice("user-content-".length);
     }
   });
@@ -192,7 +195,7 @@ hr {
 export function buildStandaloneHtmlDocument(
   title: string,
   bodyHtml: string,
-  theme: "dark" | "light"
+  theme: "dark" | "light",
 ): string {
   const safeTheme = theme === "light" ? "light" : "dark";
   const safeTitle = escapeHtml(title.trim() || "Untitled Document");

@@ -137,10 +137,14 @@ export class EncryptedIdbStore {
     return next;
   }
 
-  private async getRawRecord(db: IDBDatabase, workspaceId: string): Promise<StoredWorkspaceRecord | null> {
+  private async getRawRecord(
+    db: IDBDatabase,
+    workspaceId: string,
+  ): Promise<StoredWorkspaceRecord | null> {
     const tx = db.transaction(STORE_NAME, "readonly");
     const store = tx.objectStore(STORE_NAME);
-    const raw = (await requestToPromise(store.get(workspaceId))) as StoredWorkspaceRecord | undefined;
+    const raw = (await requestToPromise(store.get(workspaceId))) as
+      StoredWorkspaceRecord | undefined;
     await txDone(tx);
     return raw ?? null;
   }
@@ -161,9 +165,15 @@ export class EncryptedIdbStore {
 
     // Decrypt outside the IDB transaction since crypto.subtle awaits yield microtasks.
     const checkpoint = raw.encryptedCheckpoint
-      ? await decryptFrame(aesKeyBytes, workspaceId, "checkpoint", toUint8Array(raw.encryptedCheckpoint), {
-          maxOutputBytes: MAX_IDB_DECOMPRESSED_BYTES,
-        })
+      ? await decryptFrame(
+          aesKeyBytes,
+          workspaceId,
+          "checkpoint",
+          toUint8Array(raw.encryptedCheckpoint),
+          {
+            maxOutputBytes: MAX_IDB_DECOMPRESSED_BYTES,
+          },
+        )
       : null;
 
     const outbox: Uint8Array[] = [];
@@ -191,11 +201,17 @@ export class EncryptedIdbStore {
     fullState: Uint8Array,
   ): Promise<void> {
     return this.serializeWrite(workspaceId, async () => {
-      const encryptedCheckpoint = await encryptFrame(aesKeyBytes, workspaceId, "checkpoint", fullState);
+      const encryptedCheckpoint = await encryptFrame(
+        aesKeyBytes,
+        workspaceId,
+        "checkpoint",
+        fullState,
+      );
       const db = await this.ensureDb();
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const existing = (await requestToPromise(store.get(workspaceId))) as StoredWorkspaceRecord | undefined;
+      const existing = (await requestToPromise(store.get(workspaceId))) as
+        StoredWorkspaceRecord | undefined;
 
       const updated: StoredWorkspaceRecord = {
         workspaceId,
@@ -211,13 +227,18 @@ export class EncryptedIdbStore {
   }
 
   /** Encrypts and appends a local Yjs delta update to the offline outbox. */
-  async appendOutbox(workspaceId: string, aesKeyBytes: Uint8Array, update: Uint8Array): Promise<void> {
+  async appendOutbox(
+    workspaceId: string,
+    aesKeyBytes: Uint8Array,
+    update: Uint8Array,
+  ): Promise<void> {
     return this.serializeWrite(workspaceId, async () => {
       const encryptedUpdate = await encryptFrame(aesKeyBytes, workspaceId, "update", update);
       const db = await this.ensureDb();
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const existing = (await requestToPromise(store.get(workspaceId))) as StoredWorkspaceRecord | undefined;
+      const existing = (await requestToPromise(store.get(workspaceId))) as
+        StoredWorkspaceRecord | undefined;
 
       const updated: StoredWorkspaceRecord = {
         workspaceId,
@@ -246,18 +267,22 @@ export class EncryptedIdbStore {
   ): Promise<void> {
     return this.serializeWrite(workspaceId, async () => {
       const encryptedCheckpoint = checkpoint
-        ? await encryptFrame(checkpoint.aesKeyBytes, workspaceId, "checkpoint", checkpoint.fullState)
+        ? await encryptFrame(
+            checkpoint.aesKeyBytes,
+            workspaceId,
+            "checkpoint",
+            checkpoint.fullState,
+          )
         : undefined;
       const db = await this.ensureDb();
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      const existing = (await requestToPromise(store.get(workspaceId))) as StoredWorkspaceRecord | undefined;
+      const existing = (await requestToPromise(store.get(workspaceId))) as
+        StoredWorkspaceRecord | undefined;
 
       const existingOutbox = existing?.encryptedOutbox ?? [];
       const remainingOutbox =
-        clearOutboxCount === undefined
-          ? []
-          : existingOutbox.slice(Math.max(0, clearOutboxCount));
+        clearOutboxCount === undefined ? [] : existingOutbox.slice(Math.max(0, clearOutboxCount));
 
       const updated: StoredWorkspaceRecord = {
         workspaceId,

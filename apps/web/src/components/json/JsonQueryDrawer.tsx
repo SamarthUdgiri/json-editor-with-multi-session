@@ -79,7 +79,7 @@ export function JsonQueryDrawer({
                 executeImmediately();
               }
             }}
-            placeholder='e.g. filter(.active == true) | sort(.age)'
+            placeholder="e.g. filter(.active == true) | sort(.age)"
             className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
           />
           <button
@@ -148,9 +148,7 @@ export function JsonQueryDrawer({
               {result.durationMs.toFixed(1)} ms
             </span>
           ) : (
-            <span className="text-red-400">
-              Error · {result.durationMs.toFixed(1)} ms
-            </span>
+            <span className="text-red-400">Error · {result.durationMs.toFixed(1)} ms</span>
           )}
         </div>
       </div>
