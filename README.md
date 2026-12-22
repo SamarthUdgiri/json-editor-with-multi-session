@@ -90,6 +90,7 @@ npm run deploy
 ```
 
 `apps/worker/wrangler.jsonc` configures:
+
 - `compatibility_date`: `"2026-12-13"`
 - `observability`: `enabled: true` with `traces.enabled: true`
 - `migrations`: `v1` with `new_sqlite_classes: ["WorkspaceDO"]`
@@ -110,6 +111,6 @@ Replace `pad.yourdomain.com` with your desired subdomain, then run `npm run depl
 `POST /api/workspaces` is protected by Cloudflare Turnstile:
 
 1. **Client widget (`apps/web/src/App.tsx`)**: Configured with widget sitekey `0x4AAAAAAGxOQWS5vvSPbjF3` (`DEFAULT_TURNSTILE_SITE_KEY`, overridable at build time via `VITE_TURNSTILE_SITE_KEY`) and action `"create_workspace"`, resetting the single-use widget after failed attempts.
-2. **Production hostname allowlist (`apps/worker/wrangler.jsonc`)**: `vars.TURNSTILE_HOSTNAMES` is set to `"json-editor.samarthudgiri.in"` (`localhost` and `127.0.0.1` must never be added to production `TURNSTILE_HOSTNAMES`).
+2. **Production hostname allowlist (`apps/worker/wrangler.jsonc`)**: `vars.TURNSTILE_HOSTNAMES` is set to `"jsoneditor.samarthudgiri.in"` (`localhost` and `127.0.0.1` must never be added to production `TURNSTILE_HOSTNAMES`).
 3. **Worker secret (`TURNSTILE_SECRET_KEY`)**: Store the widget secret in your Cloudflare Worker environment (`wrangler secret put TURNSTILE_SECRET_KEY` or Cloudflare Dashboard). `apps/worker/src/index.ts` requires `success === true`, `action === "create_workspace"`, and a hostname matching `TURNSTILE_HOSTNAMES`, with `AbortSignal.timeout(10_000)`.
 4. **Local development**: Put `TURNSTILE_SECRET_KEY=<secret>` and `TURNSTILE_HOSTNAMES=localhost,127.0.0.1` in ignored `apps/worker/.dev.vars` (or set `ALLOW_UNAUTH_CREATE=1` in local `.dev.vars` to bypass Turnstile locally).

@@ -1,5 +1,11 @@
 /// <reference types="@cloudflare/vitest-plugin/types" />
-import { env, SELF, runDurableObjectAlarm, evictDurableObject, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  SELF,
+  runDurableObjectAlarm,
+  evictDurableObject,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   LIMITS,
@@ -17,7 +23,10 @@ import {
 const textEncoder = new TextEncoder();
 
 async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", textEncoder.encode(input));
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    textEncoder.encode(input),
+  );
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
@@ -72,11 +81,21 @@ class WsTestClient {
       } else if (event.data instanceof ArrayBuffer) {
         enqueue(new Uint8Array(event.data));
       } else if (ArrayBuffer.isView(event.data)) {
-        enqueue(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength));
+        enqueue(
+          new Uint8Array(
+            event.data.buffer,
+            event.data.byteOffset,
+            event.data.byteLength,
+          ),
+        );
       } else if (event.data instanceof Blob) {
-        void event.data.arrayBuffer().then((buf) => enqueue(new Uint8Array(buf)));
+        void event.data
+          .arrayBuffer()
+          .then((buf) => enqueue(new Uint8Array(buf)));
       } else {
-        throw new Error(`Unexpected WebSocket message data type: ${typeof event.data}`);
+        throw new Error(
+          `Unexpected WebSocket message data type: ${typeof event.data}`,
+        );
       }
     });
     this.closedPromise = new Promise((resolve) => {
@@ -94,7 +113,9 @@ class WsTestClient {
       const timer = setTimeout(() => {
         const idx = this.waiters.indexOf(onMsg);
         if (idx >= 0) this.waiters.splice(idx, 1);
-        reject(new Error(`Timed out waiting for WebSocket message (${timeoutMs}ms)`));
+        reject(
+          new Error(`Timed out waiting for WebSocket message (${timeoutMs}ms)`),
+        );
       }, timeoutMs);
       const onMsg = (msg: string | Uint8Array) => {
         clearTimeout(timer);
@@ -104,10 +125,14 @@ class WsTestClient {
     });
   }
 
-  async nextJson<T extends ServerControlMessage = ServerControlMessage>(): Promise<T> {
+  async nextJson<
+    T extends ServerControlMessage = ServerControlMessage,
+  >(): Promise<T> {
     const msg = await this.nextMessage();
     if (typeof msg !== "string") {
-      throw new Error(`Expected text JSON frame, got binary (${msg.byteLength} bytes)`);
+      throw new Error(
+        `Expected text JSON frame, got binary (${msg.byteLength} bytes)`,
+      );
     }
     return JSON.parse(msg) as T;
   }
@@ -124,7 +149,10 @@ class WsTestClient {
     return Promise.race([
       this.closedPromise,
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Timed out waiting for WebSocket close")), timeoutMs),
+        setTimeout(
+          () => reject(new Error("Timed out waiting for WebSocket close")),
+          timeoutMs,
+        ),
       ),
     ]);
   }
@@ -147,9 +175,12 @@ class WsTestClient {
 }
 
 async function connectWs(workspaceId: string): Promise<WsTestClient> {
-  const res = await SELF.fetch(`https://example.com/api/workspaces/${workspaceId}/ws`, {
-    headers: { Upgrade: "websocket" },
-  });
+  const res = await SELF.fetch(
+    `https://example.com/api/workspaces/${workspaceId}/ws`,
+    {
+      headers: { Upgrade: "websocket" },
+    },
+  );
   expect(res.status).toBe(101);
   expect(res.webSocket).toBeTruthy();
   return new WsTestClient(res.webSocket!);
@@ -170,7 +201,8 @@ async function authWs(
     clientId,
     sinceSeq,
   });
-  const authOk = await client.nextJson<Extract<ServerControlMessage, { type: "auth_ok" }>>();
+  const authOk =
+    await client.nextJson<Extract<ServerControlMessage, { type: "auth_ok" }>>();
   expect(authOk.type).toBe("auth_ok");
   return { client, authOk };
 }
@@ -212,7 +244,7 @@ describe("WorkspaceDO & Worker Router", () => {
           JSON.stringify({
             success: true,
             action: "create_workspace",
-            hostname: "json-editor.samarthudgiri.in",
+            hostname: "jsoneditor.samarthudgiri.in",
           }),
           { status: 200 },
         ),
@@ -259,20 +291,28 @@ describe("WorkspaceDO & Worker Router", () => {
 
   it("returns 404 on uninitialized GET /api/workspaces/:id/ws without initializing SQLite tables or alarms", async () => {
     const missingId = makeWorkspaceId("ws_missing_01");
-    const res = await SELF.fetch(`https://example.com/api/workspaces/${missingId}/ws`, {
-      headers: { Upgrade: "websocket" },
-    });
+    const res = await SELF.fetch(
+      `https://example.com/api/workspaces/${missingId}/ws`,
+      {
+        headers: { Upgrade: "websocket" },
+      },
+    );
     expect(res.status).toBe(404);
 
     const id = env.WORKSPACE_DO.idFromName(missingId);
     const stub = env.WORKSPACE_DO.get(id);
-    const inspection = await runInDurableObject(stub, async (_instance, state) => {
-      const tables = state.storage.sql
-        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .toArray();
-      const alarm = await state.storage.getAlarm();
-      return { tables, alarm };
-    });
+    const inspection = await runInDurableObject(
+      stub,
+      async (_instance, state) => {
+        const tables = state.storage.sql
+          .exec<{
+            name: string;
+          }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .toArray();
+        const alarm = await state.storage.getAlarm();
+        return { tables, alarm };
+      },
+    );
     expect(inspection.tables).toEqual([]);
     expect(inspection.alarm).toBeNull();
   });
@@ -292,7 +332,11 @@ describe("WorkspaceDO & Worker Router", () => {
       new Request("https://example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspaceId: wsId, readTokenHash, editTokenHash }),
+        body: JSON.stringify({
+          workspaceId: wsId,
+          readTokenHash,
+          editTokenHash,
+        }),
       }),
       failClosedEnv,
     );
@@ -315,7 +359,7 @@ describe("WorkspaceDO & Worker Router", () => {
           JSON.stringify({
             success: true,
             action: "create_workspace",
-            hostname: "json-editor.samarthudgiri.in",
+            hostname: "jsoneditor.samarthudgiri.in",
           }),
           { status: 200 },
         ),
@@ -348,7 +392,7 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(firstCallInit.signal).toBeInstanceOf(AbortSignal);
 
     const okRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -364,8 +408,12 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(okRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(okRes.headers.get("X-Frame-Options")).toBe("DENY");
     expect(okRes.headers.get("Referrer-Policy")).toBe("no-referrer");
-    expect(okRes.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
-    expect(okRes.headers.get("Content-Security-Policy")).not.toContain("'unsafe-eval'");
+    expect(okRes.headers.get("Content-Security-Policy")).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(okRes.headers.get("Content-Security-Policy")).not.toContain(
+      "'unsafe-eval'",
+    );
 
     // Rejects wrong or missing action, missing hostname, non-JSON body, oversized token, and empty TURNSTILE_HOSTNAMES
     fetchSpy.mockResolvedValueOnce(
@@ -373,13 +421,13 @@ describe("WorkspaceDO & Worker Router", () => {
         JSON.stringify({
           success: true,
           action: "wrong_action",
-          hostname: "json-editor.samarthudgiri.in",
+          hostname: "jsoneditor.samarthudgiri.in",
         }),
         { status: 200 },
       ),
     );
     const badActionRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -403,7 +451,7 @@ describe("WorkspaceDO & Worker Router", () => {
       ),
     );
     const missingHostRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -419,7 +467,7 @@ describe("WorkspaceDO & Worker Router", () => {
 
     fetchSpy.mockResolvedValueOnce(new Response("not-json", { status: 200 }));
     const nonJsonRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -435,7 +483,7 @@ describe("WorkspaceDO & Worker Router", () => {
 
     const callsBeforeSkipChecks = fetchSpy.mock.calls.length;
     const oversizedTokenRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -451,7 +499,7 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(fetchSpy.mock.calls.length).toBe(callsBeforeSkipChecks);
 
     const emptyHostAllowlistRes = await workerModule.default.fetch(
-      new Request("https://json-editor.samarthudgiri.in/api/workspaces", {
+      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -510,20 +558,27 @@ describe("WorkspaceDO & Worker Router", () => {
       new Request("https://example.com/"),
       assetsEnv,
     );
-    expect(htmlAssetRes.headers.get("Content-Security-Policy")).not.toContain("'unsafe-eval'");
+    expect(htmlAssetRes.headers.get("Content-Security-Policy")).not.toContain(
+      "'unsafe-eval'",
+    );
     const schemaWorkerRes = await workerModule.default.fetch(
       new Request("https://example.com/assets/json-schema.worker-DZURiP09.js"),
       assetsEnv,
     );
-    expect(schemaWorkerRes.headers.get("Content-Security-Policy")).toContain("'unsafe-eval'");
+    expect(schemaWorkerRes.headers.get("Content-Security-Policy")).toContain(
+      "'unsafe-eval'",
+    );
   });
 
   it("caps POST /api/workspaces body size, auth clientId length, and 0x03 awareness size/rate", async () => {
-    const oversizedCreate = await SELF.fetch("https://example.com/api/workspaces", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ padding: "x".repeat(5000) }),
-    });
+    const oversizedCreate = await SELF.fetch(
+      "https://example.com/api/workspaces",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ padding: "x".repeat(5000) }),
+      },
+    );
     expect(oversizedCreate.status).toBe(413);
 
     const wsId = makeWorkspaceId("ws_bounds_01");
@@ -543,13 +598,27 @@ describe("WorkspaceDO & Worker Router", () => {
     });
     expect((await longClientWs.waitForClose()).code).toBe(4001);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-bounds", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-bounds",
+      0,
+    );
     await editor.nextJson(); // sync_complete
-    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-bounds", 0);
+    const { client: viewer } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "vw-bounds",
+      0,
+    );
     await viewer.nextJson(); // sync_complete
 
     // Oversized 0x03 awareness from Viewer is rejected with PAYLOAD_TOO_LARGE
-    viewer.sendBinary(encodeAwarenessFrame(new Uint8Array(LIMITS.MAX_AWARENESS_BYTES + 1)));
+    viewer.sendBinary(
+      encodeAwarenessFrame(new Uint8Array(LIMITS.MAX_AWARENESS_BYTES + 1)),
+    );
     expect(await viewer.nextJson()).toMatchObject({
       type: "error",
       code: "PAYLOAD_TOO_LARGE",
@@ -600,7 +669,13 @@ describe("WorkspaceDO & Worker Router", () => {
     expect((await unauthBinClient.waitForClose()).code).toBe(4001);
 
     // Valid readToken without editToken -> viewer
-    const viewerSession = await authWs(wsId, readToken, undefined, "viewer-1", 0);
+    const viewerSession = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "viewer-1",
+      0,
+    );
     expect(viewerSession.authOk.role).toBe("viewer");
     expect(await viewerSession.client.nextJson()).toEqual({
       type: "sync_complete",
@@ -608,7 +683,13 @@ describe("WorkspaceDO & Worker Router", () => {
     });
 
     // Valid readToken + editToken -> editor
-    const editorSession = await authWs(wsId, readToken, editToken, "editor-1", 0);
+    const editorSession = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "editor-1",
+      0,
+    );
     expect(editorSession.authOk.role).toBe("editor");
     expect(editorSession.authOk.peerCount).toBe(2);
     expect(await editorSession.client.nextJson()).toEqual({
@@ -625,26 +706,51 @@ describe("WorkspaceDO & Worker Router", () => {
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
     // Editor creates initial update (seq=1) and snapshot
-    const { client: editor } = await authWs(wsId, readToken, editToken, "editor-1", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "editor-1",
+      0,
+    );
     await editor.nextJson(); // sync_complete
 
     editor.sendBinary(encodeClientUpdate(new Uint8Array([10, 20, 30])));
-    const ack = await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>();
+    const ack =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "update_ack" }>
+      >();
     expect(ack.seq).toBe(1);
 
     editor.sendBinary(
-      encodeSnapshotCreateFrame("snap-1", new Uint8Array([1, 2]), new Uint8Array([3, 4])),
+      encodeSnapshotCreateFrame(
+        "snap-1",
+        new Uint8Array([1, 2]),
+        new Uint8Array([3, 4]),
+      ),
     );
-    const snapSaved = await editor.nextJson<Extract<ServerControlMessage, { type: "snapshot_saved" }>>();
+    const snapSaved =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "snapshot_saved" }>
+      >();
     expect(snapSaved.id).toBe("snap-1");
 
     // Viewer connects
-    const { client: viewer, authOk: viewerAuth } = await authWs(wsId, readToken, undefined, "viewer-1", 0);
+    const { client: viewer, authOk: viewerAuth } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "viewer-1",
+      0,
+    );
     expect(viewerAuth.role).toBe("viewer");
     expect(viewerAuth.lastSeq).toBe(1);
     const catchupFrame = await viewer.nextBinary();
     expect(decodeServerUpdate(catchupFrame).seq).toBe(1);
-    expect(await viewer.nextJson()).toEqual({ type: "sync_complete", lastSeq: 1 });
+    expect(await viewer.nextJson()).toEqual({
+      type: "sync_complete",
+      lastSeq: 1,
+    });
 
     // Viewer tries 0x01 update
     viewer.sendBinary(encodeClientUpdate(new Uint8Array([99, 98, 97])));
@@ -662,7 +768,11 @@ describe("WorkspaceDO & Worker Router", () => {
 
     // Viewer tries 0x04 snapshot_create
     viewer.sendBinary(
-      encodeSnapshotCreateFrame("snap-evil", new Uint8Array([1]), new Uint8Array([2])),
+      encodeSnapshotCreateFrame(
+        "snap-evil",
+        new Uint8Array([1]),
+        new Uint8Array([2]),
+      ),
     );
     expect(await viewer.nextJson()).toMatchObject({
       type: "error",
@@ -677,13 +787,22 @@ describe("WorkspaceDO & Worker Router", () => {
     });
 
     // Verify zero SQLite mutation via new connection
-    const { client: checkClient, authOk: checkAuth } = await authWs(wsId, readToken, undefined, "checker", 0);
+    const { client: checkClient, authOk: checkAuth } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "checker",
+      0,
+    );
     expect(checkAuth.lastSeq).toBe(1);
     expect(checkAuth.checkpointSeq).toBe(0);
     await checkClient.nextBinary();
     await checkClient.nextJson(); // sync_complete
     checkClient.sendJson({ type: "snapshot_list" });
-    const listRes = await checkClient.nextJson<Extract<ServerControlMessage, { type: "snapshot_list_res" }>>();
+    const listRes =
+      await checkClient.nextJson<
+        Extract<ServerControlMessage, { type: "snapshot_list_res" }>
+      >();
     expect(listRes.items).toHaveLength(1);
     expect(listRes.items[0].id).toBe("snap-1");
 
@@ -696,21 +815,45 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_relay_01");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-1", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-1",
+      0,
+    );
     await editor.nextJson(); // sync_complete
-    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-1", 0);
+    const { client: viewer } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "vw-1",
+      0,
+    );
     await viewer.nextJson(); // sync_complete
 
     // Send update 1 & 2
     editor.sendBinary(encodeClientUpdate(new Uint8Array([1, 1, 1])));
-    expect((await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>()).seq).toBe(1);
+    expect(
+      (
+        await editor.nextJson<
+          Extract<ServerControlMessage, { type: "update_ack" }>
+        >()
+      ).seq,
+    ).toBe(1);
     expect(decodeServerUpdate(await viewer.nextBinary())).toEqual({
       seq: 1,
       payload: new Uint8Array([1, 1, 1]),
     });
 
     editor.sendBinary(encodeClientUpdate(new Uint8Array([2, 2, 2])));
-    expect((await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>()).seq).toBe(2);
+    expect(
+      (
+        await editor.nextJson<
+          Extract<ServerControlMessage, { type: "update_ack" }>
+        >()
+      ).seq,
+    ).toBe(2);
     expect(decodeServerUpdate(await viewer.nextBinary())).toEqual({
       seq: 2,
       payload: new Uint8Array([2, 2, 2]),
@@ -719,21 +862,32 @@ describe("WorkspaceDO & Worker Router", () => {
     // Send awareness 0x03 from viewer -> relayed to editor, never stored in SQLite
     const awarenessPayload = new Uint8Array([7, 8, 9, 10]);
     viewer.sendBinary(encodeAwarenessFrame(awarenessPayload));
-    expect(decodeAwarenessFrame(await editor.nextBinary())).toEqual(awarenessPayload);
+    expect(decodeAwarenessFrame(await editor.nextBinary())).toEqual(
+      awarenessPayload,
+    );
 
     // Ping/pong auto-response keepalive
     viewer.ws.send("ping");
     expect(await viewer.nextMessage()).toBe("pong");
 
     // Late joiner with sinceSeq = 1 gets only seq = 2 (no awareness frames persisted)
-    const { client: late, authOk: lateAuth } = await authWs(wsId, readToken, undefined, "late-1", 1);
+    const { client: late, authOk: lateAuth } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "late-1",
+      1,
+    );
     expect(lateAuth.lastSeq).toBe(2);
     expect(lateAuth.deltaBytes).toBe(6);
     expect(decodeServerUpdate(await late.nextBinary())).toEqual({
       seq: 2,
       payload: new Uint8Array([2, 2, 2]),
     });
-    expect(await late.nextJson()).toEqual({ type: "sync_complete", lastSeq: 2 });
+    expect(await late.nextJson()).toEqual({
+      type: "sync_complete",
+      lastSeq: 2,
+    });
 
     editor.close();
     viewer.close();
@@ -744,7 +898,13 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_compact_race");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-1", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-1",
+      0,
+    );
     await editor.nextJson(); // sync_complete
 
     for (const seqPayload of [[10], [20], [30]]) {
@@ -755,7 +915,10 @@ describe("WorkspaceDO & Worker Router", () => {
     // Compact upToSeq = 2 while seq = 3 exists
     const checkpointBytes = new Uint8Array([1, 2, 3, 4, 5]);
     editor.sendBinary(encodeCheckpointFrame(2, checkpointBytes));
-    const compactAck = await editor.nextJson<Extract<ServerControlMessage, { type: "compact_ack" }>>();
+    const compactAck =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "compact_ack" }>
+      >();
     expect(compactAck).toEqual({
       type: "compact_ack",
       checkpointSeq: 2,
@@ -764,7 +927,13 @@ describe("WorkspaceDO & Worker Router", () => {
     });
 
     // Newly connecting client from sinceSeq = 0 receives checkpoint 2 + delta 3
-    const { client: joiner, authOk: joinerAuth } = await authWs(wsId, readToken, undefined, "joiner", 0);
+    const { client: joiner, authOk: joinerAuth } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "joiner",
+      0,
+    );
     expect(joinerAuth.lastSeq).toBe(3);
     expect(joinerAuth.checkpointSeq).toBe(2);
 
@@ -778,7 +947,10 @@ describe("WorkspaceDO & Worker Router", () => {
       seq: 3,
       payload: new Uint8Array([30]),
     });
-    expect(await joiner.nextJson()).toEqual({ type: "sync_complete", lastSeq: 3 });
+    expect(await joiner.nextJson()).toEqual({
+      type: "sync_complete",
+      lastSeq: 3,
+    });
 
     editor.close();
     joiner.close();
@@ -788,7 +960,13 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_cap_deadlock");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-1", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-1",
+      0,
+    );
     await editor.nextJson(); // sync_complete
 
     // Upload 4.6 MB across two updates (under 5 MB hard ceiling, over 4 MB soft cap)
@@ -798,10 +976,22 @@ describe("WorkspaceDO & Worker Router", () => {
     chunkB[0] = 2;
 
     editor.sendBinary(encodeClientUpdate(chunkA));
-    expect((await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>()).seq).toBe(1);
+    expect(
+      (
+        await editor.nextJson<
+          Extract<ServerControlMessage, { type: "update_ack" }>
+        >()
+      ).seq,
+    ).toBe(1);
 
     editor.sendBinary(encodeClientUpdate(chunkB));
-    expect((await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>()).seq).toBe(2);
+    expect(
+      (
+        await editor.nextJson<
+          Extract<ServerControlMessage, { type: "update_ack" }>
+        >()
+      ).seq,
+    ).toBe(2);
 
     // Update that would push total > 5 MB hard ceiling is rejected
     const tooBigUpdate = new Uint8Array(700_000);
@@ -814,7 +1004,10 @@ describe("WorkspaceDO & Worker Router", () => {
     // Shrinking compaction (4.3 MB > 4 MB soft cap, but < 4.6 MB current total) MUST succeed
     const shrinkingCheckpoint = new Uint8Array(4_300_000);
     editor.sendBinary(encodeCheckpointFrame(2, shrinkingCheckpoint));
-    const compactAck = await editor.nextJson<Extract<ServerControlMessage, { type: "compact_ack" }>>();
+    const compactAck =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "compact_ack" }>
+      >();
     expect(compactAck).toEqual({
       type: "compact_ack",
       checkpointSeq: 2,
@@ -838,9 +1031,21 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_hibernation_01");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-hib", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-hib",
+      0,
+    );
     await editor.nextJson(); // sync_complete
-    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-hib", 0);
+    const { client: viewer } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "vw-hib",
+      0,
+    );
     await viewer.nextJson(); // sync_complete
 
     const id = env.WORKSPACE_DO.idFromName(wsId);
@@ -856,7 +1061,10 @@ describe("WorkspaceDO & Worker Router", () => {
 
     // After eviction, Editor can still write and Viewer receives broadcast
     editor.sendBinary(encodeClientUpdate(new Uint8Array([4, 5, 6])));
-    const ack = await editor.nextJson<Extract<ServerControlMessage, { type: "update_ack" }>>();
+    const ack =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "update_ack" }>
+      >();
     expect(ack.seq).toBe(1);
     expect(decodeServerUpdate(await viewer.nextBinary())).toEqual({
       seq: 1,
@@ -871,21 +1079,38 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_snaps_alarm");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-snap", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-snap",
+      0,
+    );
     await editor.nextJson(); // sync_complete
 
     // Create 20 small snapshots
     for (let i = 0; i < LIMITS.MAX_SNAPSHOTS; i++) {
       editor.sendBinary(
-        encodeSnapshotCreateFrame(`snap-${i}`, new Uint8Array([i]), new Uint8Array([i, i])),
+        encodeSnapshotCreateFrame(
+          `snap-${i}`,
+          new Uint8Array([i]),
+          new Uint8Array([i, i]),
+        ),
       );
-      const saved = await editor.nextJson<Extract<ServerControlMessage, { type: "snapshot_saved" }>>();
+      const saved =
+        await editor.nextJson<
+          Extract<ServerControlMessage, { type: "snapshot_saved" }>
+        >();
       expect(saved.snapshotCount).toBe(i + 1);
     }
 
     // 21st snapshot hits MAX_SNAPSHOTS
     editor.sendBinary(
-      encodeSnapshotCreateFrame("snap-21", new Uint8Array([1]), new Uint8Array([2])),
+      encodeSnapshotCreateFrame(
+        "snap-21",
+        new Uint8Array([1]),
+        new Uint8Array([2]),
+      ),
     );
     expect(await editor.nextJson()).toMatchObject({
       type: "error",
@@ -897,7 +1122,11 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(await editor.nextJson()).toEqual({ type: "snapshot_changed" });
 
     editor.sendBinary(
-      encodeSnapshotCreateFrame("snap-huge", new Uint8Array([1]), new Uint8Array(LIMITS.SNAPSHOT_TOTAL_BYTES)),
+      encodeSnapshotCreateFrame(
+        "snap-huge",
+        new Uint8Array([1]),
+        new Uint8Array(LIMITS.SNAPSHOT_TOTAL_BYTES),
+      ),
     );
     expect(await editor.nextJson()).toMatchObject({
       type: "error",
@@ -906,11 +1135,17 @@ describe("WorkspaceDO & Worker Router", () => {
 
     // List and get remaining snapshot
     editor.sendJson({ type: "snapshot_list" });
-    const list = await editor.nextJson<Extract<ServerControlMessage, { type: "snapshot_list_res" }>>();
+    const list =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "snapshot_list_res" }>
+      >();
     expect(list.items).toHaveLength(19);
 
     editor.sendJson({ type: "snapshot_get", id: "snap-1" });
-    const got = await editor.nextJson<Extract<ServerControlMessage, { type: "snapshot_get_res" }>>();
+    const got =
+      await editor.nextJson<
+        Extract<ServerControlMessage, { type: "snapshot_get_res" }>
+      >();
     expect(got.id).toBe("snap-1");
     expect(got.metaBase64).toBeTruthy();
     expect(got.bodyBase64).toBeTruthy();
@@ -926,9 +1161,12 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(await stub.exists()).toBe(false);
 
     // Subsequent WS connection returns 404
-    const resAfter = await SELF.fetch(`https://example.com/api/workspaces/${wsId}/ws`, {
-      headers: { Upgrade: "websocket" },
-    });
+    const resAfter = await SELF.fetch(
+      `https://example.com/api/workspaces/${wsId}/ws`,
+      {
+        headers: { Upgrade: "websocket" },
+      },
+    );
     expect(resAfter.status).toBe(404);
   });
 
@@ -936,10 +1174,22 @@ describe("WorkspaceDO & Worker Router", () => {
     const wsId = makeWorkspaceId("ws_terminate");
     const { readToken, editToken } = await createWorkspaceViaApi(wsId);
 
-    const { client: editor } = await authWs(wsId, readToken, editToken, "ed-term", 0);
+    const { client: editor } = await authWs(
+      wsId,
+      readToken,
+      editToken,
+      "ed-term",
+      0,
+    );
     await editor.nextJson(); // sync_complete
 
-    const { client: viewer } = await authWs(wsId, readToken, undefined, "vw-term", 0);
+    const { client: viewer } = await authWs(
+      wsId,
+      readToken,
+      undefined,
+      "vw-term",
+      0,
+    );
     await viewer.nextJson(); // sync_complete
 
     // Viewer cannot terminate
@@ -962,9 +1212,12 @@ describe("WorkspaceDO & Worker Router", () => {
 
     expect(await stub.exists()).toBe(false);
 
-    const resAfter = await SELF.fetch(`https://example.com/api/workspaces/${wsId}/ws`, {
-      headers: { Upgrade: "websocket" },
-    });
+    const resAfter = await SELF.fetch(
+      `https://example.com/api/workspaces/${wsId}/ws`,
+      {
+        headers: { Upgrade: "websocket" },
+      },
+    );
     expect(resAfter.status).toBe(404);
   });
 });
