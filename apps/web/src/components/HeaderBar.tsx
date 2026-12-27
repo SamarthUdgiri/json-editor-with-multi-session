@@ -16,6 +16,7 @@ import {
 import type { ConnectionStatus, StorageStats } from "../collab/sync-provider";
 import { sanitizeAwarenessColor, sanitizeAwarenessName } from "../collab/awareness-sanitize";
 import { StorageMeter } from "./StorageMeter";
+import { GeminiIcon } from "./GeminiIcon";
 
 export interface CollaboratorInfo {
   clientId: number;
@@ -42,6 +43,8 @@ export interface HeaderBarProps {
   onToggleSidebar: () => void;
   splitPaneOpen: boolean;
   onToggleSplitPane: () => void;
+  aiOpen?: boolean;
+  onToggleAi?: () => void;
   onOpenSnapshots: () => void;
   onOpenShare: () => void;
   onOpenCommandPalette: () => void;
@@ -118,6 +121,8 @@ export function HeaderBar({
   onToggleSidebar,
   splitPaneOpen,
   onToggleSplitPane,
+  aiOpen = false,
+  onToggleAi,
   onOpenSnapshots,
   onOpenShare,
   onOpenCommandPalette,
@@ -448,6 +453,27 @@ export function HeaderBar({
         >
           <Columns2 className="h-3.5 w-3.5" />
         </button>
+
+        {onToggleAi && (
+          <button
+            type="button"
+            aria-pressed={aiOpen}
+            aria-label="Toggle Gemini AI Assistant"
+            title="Gemini AI Assistant (Ctrl/Cmd+J)"
+            onClick={onToggleAi}
+            className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 transition-colors ${
+              aiOpen
+                ? "border-indigo-400/70 bg-gradient-to-r from-blue-500/20 via-indigo-500/20 to-sky-500/20 text-[var(--text-primary)] shadow-sm"
+                : "border-indigo-400/35 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-sky-500/10 text-[var(--text-primary)] hover:border-indigo-400/60 hover:from-blue-500/15 hover:via-indigo-500/15 hover:to-sky-500/15"
+            }`}
+          >
+            <GeminiIcon className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden text-[11px] font-medium sm:inline">Gemini</span>
+            <span className="hidden font-mono text-[10px] text-[var(--text-muted)] md:inline">
+              ⌘J
+            </span>
+          </button>
+        )}
 
         <button
           type="button"

@@ -374,6 +374,9 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(okRes.headers.get("X-Frame-Options")).toBe("DENY");
     expect(okRes.headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(okRes.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(okRes.headers.get("Content-Security-Policy")).toContain(
+      "connect-src 'self' ws: wss: https://generativelanguage.googleapis.com",
+    );
     expect(okRes.headers.get("Content-Security-Policy")).not.toContain("'unsafe-eval'");
 
     // Rejects wrong or missing action, missing hostname, non-JSON body, oversized token, and empty TURNSTILE_HOSTNAMES
