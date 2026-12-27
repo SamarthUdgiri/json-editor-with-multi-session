@@ -23,6 +23,14 @@ describe("JsonWorkbench & JSON UI components", () => {
           [Symbol.iterator]: function* () {},
         }) as unknown as DOMRectList;
     }
+
+    if (typeof CSS === "undefined") {
+      vi.stubGlobal("CSS", {
+        escape: (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, "\\$&"),
+      });
+    } else if (typeof CSS.escape !== "function") {
+      CSS.escape = (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, "\\$&");
+    }
   });
 
   afterEach(() => {
@@ -334,5 +342,37 @@ describe("JsonWorkbench & JSON UI components", () => {
     for (const btn of applyButtons) {
       expect(btn).toBeDisabled();
     }
+  });
+
+  it("renders a vertical resizable PanelGroup and resize handle while a bottom tool drawer is open", () => {
+    const { wsDoc, docId, awareness } = createSampleWorkspace();
+    const { container } = render(
+      <JsonWorkbench
+        workspaceDoc={wsDoc}
+        docId={docId}
+        awareness={awareness}
+        readOnly={false}
+        theme="dark"
+      />,
+    );
+
+    // Closed initially: no resize separator
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+
+    // Open Query drawer: vertical PanelGroup + resize handle appear
+    fireEvent.click(screen.getByRole("button", { name: /^query$/i }));
+    expect(container.querySelector('[data-panel-group-direction="vertical"]')).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: /resize json tool drawer/i })).toBeInTheDocument();
+
+    // Switch to Schema and Compare: resize handle remains mounted
+    fireEvent.click(screen.getByRole("button", { name: /^schema$/i }));
+    expect(screen.getByRole("separator", { name: /resize json tool drawer/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^compare$/i }));
+    expect(screen.getByRole("separator", { name: /resize json tool drawer/i })).toBeInTheDocument();
+
+    // Toggle active drawer closed: resize handle unmounts
+    fireEvent.click(screen.getByRole("button", { name: /^compare$/i }));
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
   });
 });

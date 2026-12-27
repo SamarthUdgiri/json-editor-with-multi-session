@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import type { Awareness } from "y-protocols/awareness";
 import type { Diagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
@@ -458,61 +459,83 @@ export function JsonWorkbench({
         </div>
       )}
 
-      {/* Main Editor / Tree / Table Area */}
+      {/* Main Editor / Tree / Table Area + Resizable Bottom Tool Drawer */}
       <div className="min-h-0 flex-1 overflow-hidden">
-        {viewMode === "code" && (
-          <CodeEditorPane
-            ytext={ytext}
-            awareness={awareness}
-            language="json"
-            readOnly={readOnly}
-            diagnostics={cmDiagnostics}
-            theme={theme}
-            onViewReady={(view) => {
-              editorViewRef.current = view;
-            }}
-          />
-        )}
-        {viewMode === "tree" && (
-          <JsonTreeView
-            sourceText={sourceText}
-            ytext={ytext}
-            readOnly={readOnly}
-            schemaDiagnostics={schemaDiagnostics}
-          />
-        )}
-        {viewMode === "table" && (
-          <JsonTableView sourceText={sourceText} ytext={ytext} readOnly={readOnly} />
-        )}
-      </div>
+        <PanelGroup direction="vertical" className="h-full w-full">
+          <Panel
+            id="json-main-view"
+            order={1}
+            defaultSize={currentDrawer !== null ? 65 : 100}
+            minSize={20}
+          >
+            <div className="h-full min-h-0 overflow-hidden">
+              {viewMode === "code" && (
+                <CodeEditorPane
+                  ytext={ytext}
+                  awareness={awareness}
+                  language="json"
+                  readOnly={readOnly}
+                  diagnostics={cmDiagnostics}
+                  theme={theme}
+                  onViewReady={(view) => {
+                    editorViewRef.current = view;
+                  }}
+                />
+              )}
+              {viewMode === "tree" && (
+                <JsonTreeView
+                  sourceText={sourceText}
+                  ytext={ytext}
+                  readOnly={readOnly}
+                  schemaDiagnostics={schemaDiagnostics}
+                />
+              )}
+              {viewMode === "table" && (
+                <JsonTableView sourceText={sourceText} ytext={ytext} readOnly={readOnly} />
+              )}
+            </div>
+          </Panel>
 
-      {/* Bottom Collapsible Tool Drawer */}
-      {currentDrawer !== null && (
-        <div className="h-64 shrink-0 border-t border-[var(--border-strong)] bg-[var(--bg-elevated)]">
-          {currentDrawer === "query" && (
-            <JsonQueryDrawer
-              sourceText={sourceText}
-              ytext={ytext}
-              readOnly={readOnly}
-              docName={docName}
-              onCreateDocFromResult={onCreateDocFromResult}
-            />
+          {currentDrawer !== null && (
+            <>
+              <PanelResizeHandle
+                aria-label="Resize JSON tool drawer"
+                className="h-1 bg-[var(--border-strong)] transition-colors hover:bg-[var(--accent-primary)] data-[resize-handle-active]:bg-[var(--accent-primary)] print:hidden"
+              />
+              <Panel id="json-tool-drawer" order={2} defaultSize={35} minSize={15} maxSize={80}>
+                <div className="h-full min-h-0 overflow-hidden bg-[var(--bg-elevated)]">
+                  {currentDrawer === "query" && (
+                    <JsonQueryDrawer
+                      sourceText={sourceText}
+                      ytext={ytext}
+                      readOnly={readOnly}
+                      docName={docName}
+                      onCreateDocFromResult={onCreateDocFromResult}
+                    />
+                  )}
+                  {currentDrawer === "schema" && (
+                    <JsonSchemaDrawer
+                      workspaceDoc={workspaceDoc}
+                      docId={docId}
+                      sourceText={sourceText}
+                      readOnly={readOnly}
+                      validationResult={schemaValidation}
+                      onSelectRange={handleSelectRange}
+                    />
+                  )}
+                  {currentDrawer === "compare" && (
+                    <JsonCompareView
+                      workspaceDoc={workspaceDoc}
+                      leftDocId={docId}
+                      readOnly={readOnly}
+                    />
+                  )}
+                </div>
+              </Panel>
+            </>
           )}
-          {currentDrawer === "schema" && (
-            <JsonSchemaDrawer
-              workspaceDoc={workspaceDoc}
-              docId={docId}
-              sourceText={sourceText}
-              readOnly={readOnly}
-              validationResult={schemaValidation}
-              onSelectRange={handleSelectRange}
-            />
-          )}
-          {currentDrawer === "compare" && (
-            <JsonCompareView workspaceDoc={workspaceDoc} leftDocId={docId} readOnly={readOnly} />
-          )}
-        </div>
-      )}
+        </PanelGroup>
+      </div>
     </div>
   );
 }
