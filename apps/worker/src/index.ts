@@ -44,7 +44,7 @@ function buildCspHeader(env: WorkerEnv, allowEvalForSchemaWorker = false): strin
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "connect-src 'self' ws: wss:",
+    "connect-src 'self' ws: wss: https://generativelanguage.googleapis.com",
     `frame-src ${frameSrc}`,
     "object-src 'none'",
     "frame-ancestors 'none'",

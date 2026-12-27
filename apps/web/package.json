@@ -16,6 +16,7 @@
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.35.0",
     "@collab-ws/shared": "*",
+    "@google/genai": "^3.12.0",
     "@jsonquerylang/jsonquery": "^5.0.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",

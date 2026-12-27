@@ -18,6 +18,7 @@ import { FileSidebar } from "./components/FileSidebar";
 import { ShareModal } from "./components/ShareModal";
 import { SnapshotsModal } from "./components/SnapshotsModal";
 import { CommandPalette, type CommandPaletteAction } from "./components/CommandPalette";
+import { AiAssistantDrawer } from "./components/AiAssistantDrawer";
 
 export const DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAGxOQWS5vvSPbjF3";
 export const TURNSTILE_ACTION = "create_workspace";
@@ -173,6 +174,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   );
   const [splitPaneOpen, setSplitPaneOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [aiOpen, setAiOpen] = useState(false);
   const [pane1JsonDrawer, setPane1JsonDrawer] = useState<JsonDrawerTab>(null);
 
   const [theme, setTheme] = useState<"dark" | "light">(readStoredTheme);
@@ -374,12 +376,15 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
     }
   }, [provider, displayName, userColor]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette) & Cmd/Ctrl+S (Flush sync)
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Command Palette), Cmd/Ctrl+J (Gemini AI) & Cmd/Ctrl+S (Flush sync)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((open) => !open);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAiOpen((open) => !open);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void providerRef.current?.flushNow();
@@ -574,10 +579,11 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
   }, [mode, readOnly, isEndingSession, secrets, workspaceDoc, userColor]);
 
   const handleCreateDoc = useCallback(
-    (name: string, kind: DocKind, initialContent = ""): void => {
-      if (readOnly) return;
+    (name: string, kind: DocKind, initialContent = ""): string | undefined => {
+      if (readOnly) return undefined;
       const newId = workspaceDoc.createDocument(name, kind, initialContent);
       setPane1DocId(newId);
+      return newId;
     },
     [workspaceDoc, readOnly],
   );
@@ -634,6 +640,12 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         onSelect: () => setSidebarOpen((open) => !open),
       },
       {
+        id: "ai:toggle",
+        category: "AI",
+        label: aiOpen ? "Close Gemini AI Assistant" : "Open Gemini AI Assistant",
+        onSelect: () => setAiOpen((open) => !open),
+      },
+      {
         id: "workspace:snapshots",
         category: "Workspace",
         label: "Create Snapshot",
@@ -686,6 +698,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
     theme,
     splitPaneOpen,
     sidebarOpen,
+    aiOpen,
     readOnly,
     mode,
     connectionStatus,
@@ -793,6 +806,8 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         splitPaneOpen={splitPaneOpen}
         onToggleSplitPane={handleToggleSplitPane}
+        aiOpen={aiOpen}
+        onToggleAi={() => setAiOpen((open) => !open)}
         onOpenSnapshots={() => setSnapshotsOpen(true)}
         onOpenShare={() => setShareOpen(true)}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
@@ -868,7 +883,7 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
               </>
             )}
 
-            <Panel id="main-workspace" order={2} defaultSize={80} minSize={30}>
+            <Panel id="main-workspace" order={2} defaultSize={aiOpen ? 50 : 80} minSize={30}>
               {splitPaneOpen && pane1Doc ? (
                 <PanelGroup direction="horizontal" className="h-full w-full">
                   <Panel id="pane-1" order={1} defaultSize={50} minSize={20}>
@@ -883,6 +898,21 @@ export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
                 renderDocumentPane(pane1Doc, 1)
               )}
             </Panel>
+
+            {aiOpen && (
+              <>
+                <PanelResizeHandle className="w-1 bg-[var(--border-subtle)] transition-colors hover:bg-[var(--accent-primary)] print:hidden" />
+                <Panel id="ai-assistant" order={3} defaultSize={30} minSize={20} maxSize={45}>
+                  <AiAssistantDrawer
+                    workspaceDoc={workspaceDoc}
+                    activeDoc={pane1Doc}
+                    readOnly={readOnly}
+                    onCreateDoc={handleCreateDoc}
+                    onClose={() => setAiOpen(false)}
+                  />
+                </Panel>
+              </>
+            )}
           </PanelGroup>
         </main>
       )}
