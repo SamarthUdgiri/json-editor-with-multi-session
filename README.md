@@ -26,8 +26,6 @@ Zero-knowledge, end-to-end encrypted real-time collaborative workbench for `.jso
   - [0002: Zero-Knowledge E2EE Capability Links & First-Frame WebSocket Auth](./docs/adr/0002-e2ee-capability-links.md)
   - [0003: Unified React 19 + CodeMirror 6 + Yjs Engine](./docs/adr/0003-codemirror-yjs-unified-editor.md)
   - [0004: npm Workspaces Monorepo](./docs/adr/0004-npm-workspaces-monorepo.md)
-- [Design Specification](./docs/superpowers/specs/2026-12-13-collab-json-md-workspace-design.md)
-- [Implementation Plan](./docs/superpowers/plans/2026-12-13-collab-json-md-workspace.md)
 
 ## Prerequisites
 
