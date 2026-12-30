@@ -20,7 +20,6 @@ import { SnapshotsModal } from "./components/SnapshotsModal";
 import { CommandPalette, type CommandPaletteAction } from "./components/CommandPalette";
 import { AiAssistantDrawer } from "./components/AiAssistantDrawer";
 
-export const DEFAULT_TURNSTILE_SITE_KEY = "0x4AAAAAAGxOQWS5vvSPbjF3";
 export const TURNSTILE_ACTION = "create_workspace";
 
 const THEME_STORAGE_KEY = "collab-ws:theme";
@@ -123,11 +122,12 @@ export interface AppProps {
 }
 
 export function App({ wsFactory, turnstileSiteKey }: AppProps = {}) {
-  const effectiveTurnstileSiteKey =
+  const effectiveTurnstileSiteKey = (
     turnstileSiteKey !== undefined
       ? turnstileSiteKey
       : ((import.meta as unknown as { env?: { VITE_TURNSTILE_SITE_KEY?: string } }).env
-          ?.VITE_TURNSTILE_SITE_KEY ?? DEFAULT_TURNSTILE_SITE_KEY);
+          ?.VITE_TURNSTILE_SITE_KEY ?? "")
+  ).trim();
   const [isInitialWorkspacePath, setIsInitialWorkspacePath] = useState<boolean>(() => {
     const initialPathname = typeof window !== "undefined" ? window.location.pathname : "/";
     return isWorkspaceRoute(initialPathname);
