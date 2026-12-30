@@ -20,3 +20,4 @@ coverage/
 .DS_Store
 Thumbs.db
 json-editor-with-multi-session.code-workspace
+docs/superpowers/
