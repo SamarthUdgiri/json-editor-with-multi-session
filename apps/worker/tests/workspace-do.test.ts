@@ -215,7 +215,7 @@ describe("WorkspaceDO & Worker Router", () => {
           JSON.stringify({
             success: true,
             action: "create_workspace",
-            hostname: "jsoneditor.samarthudgiri.in",
+            hostname: "pad.example.com",
           }),
           { status: 200 },
         ),
@@ -224,6 +224,7 @@ describe("WorkspaceDO & Worker Router", () => {
     const turnstileEnv = {
       ...env,
       TURNSTILE_SECRET_KEY: "test-turnstile-secret",
+      TURNSTILE_HOSTNAMES: "pad.example.com",
     };
 
     const wsTurnstileFail = makeWorkspaceId("ws_turnstile_1");
@@ -324,7 +325,7 @@ describe("WorkspaceDO & Worker Router", () => {
           JSON.stringify({
             success: true,
             action: "create_workspace",
-            hostname: "jsoneditor.samarthudgiri.in",
+            hostname: "pad.example.com",
           }),
           { status: 200 },
         ),
@@ -333,6 +334,7 @@ describe("WorkspaceDO & Worker Router", () => {
     const turnstileEnv = {
       ...env,
       TURNSTILE_SECRET_KEY: "test-secret",
+      TURNSTILE_HOSTNAMES: "pad.example.com",
     };
 
     const wrongHostRes = await workerModule.default.fetch(
@@ -357,7 +359,7 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(firstCallInit.signal).toBeInstanceOf(AbortSignal);
 
     const okRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -385,13 +387,13 @@ describe("WorkspaceDO & Worker Router", () => {
         JSON.stringify({
           success: true,
           action: "wrong_action",
-          hostname: "jsoneditor.samarthudgiri.in",
+          hostname: "pad.example.com",
         }),
         { status: 200 },
       ),
     );
     const badActionRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -415,7 +417,7 @@ describe("WorkspaceDO & Worker Router", () => {
       ),
     );
     const missingHostRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -431,7 +433,7 @@ describe("WorkspaceDO & Worker Router", () => {
 
     fetchSpy.mockResolvedValueOnce(new Response("not-json", { status: 200 }));
     const nonJsonRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -447,7 +449,7 @@ describe("WorkspaceDO & Worker Router", () => {
 
     const callsBeforeSkipChecks = fetchSpy.mock.calls.length;
     const oversizedTokenRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -463,7 +465,7 @@ describe("WorkspaceDO & Worker Router", () => {
     expect(fetchSpy.mock.calls.length).toBe(callsBeforeSkipChecks);
 
     const emptyHostAllowlistRes = await workerModule.default.fetch(
-      new Request("https://jsoneditor.samarthudgiri.in/api/workspaces", {
+      new Request("https://pad.example.com/api/workspaces", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

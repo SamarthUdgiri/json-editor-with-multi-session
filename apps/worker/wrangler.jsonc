@@ -28,9 +28,12 @@
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
   },
-  "vars": {
-    "TURNSTILE_HOSTNAMES": "jsoneditor.samarthudgiri.in",
-  },
+  "keep_vars": true,
+  // Configure TURNSTILE_HOSTNAMES in the Cloudflare Worker Dashboard (preserved by keep_vars: true)
+  // or uncomment locally:
+  // "vars": {
+  //   "TURNSTILE_HOSTNAMES": "pad.yourdomain.com",
+  // },
   // Custom subdomain deployment: uncomment and replace with your Cloudflare zone subdomain
   // ,"routes": [{ "pattern": "pad.yourdomain.com", "custom_domain": true }]
 }

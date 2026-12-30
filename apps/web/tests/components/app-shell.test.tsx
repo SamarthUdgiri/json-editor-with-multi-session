@@ -410,7 +410,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     });
   });
 
-  it("renders Turnstile challenge with default sitekey and action, sends token, and resets widget on failure", async () => {
+  it("renders Turnstile challenge with configured sitekey and action, sends token, and resets widget on failure", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -445,7 +445,12 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
       remove: vi.fn(),
     };
 
-    render(<App wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket} />);
+    render(
+      <App
+        wsFactory={() => new MockWebSocket("editor") as unknown as WebSocket}
+        turnstileSiteKey="1x00000000000000000000AA"
+      />,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /create & share live workspace/i }));
 
@@ -455,7 +460,7 @@ describe("Workspace Shell, Scratchpad Promotion, Modals & Command Palette", () =
     expect(renderMock).toHaveBeenCalledWith(
       expect.any(HTMLElement),
       expect.objectContaining({
-        sitekey: "0x4AAAAAAGxOQWS5vvSPbjF3",
+        sitekey: "1x00000000000000000000AA",
         action: "create_workspace",
       }),
     );
